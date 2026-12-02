@@ -70,8 +70,8 @@ export const listarPedidosPelucia = async (req, res) => {
 
     res.json(pedidos);
   } catch (error) {
-    console.error("Erro ao listar pedidos de pelúcia:", error);
-    res.status(500).json({ error: "Erro ao listar pedidos de pelúcia" });
+    console.error("Erro ao listar pedidos de prêmios:", error);
+    res.status(500).json({ error: "Erro ao listar pedidos de prêmios" });
   }
 };
 
@@ -109,8 +109,8 @@ export const criarPedidoPelucia = async (req, res) => {
     res.locals.entityId = pedido.id;
     res.status(201).json(pedidoCompleto);
   } catch (error) {
-    console.error("Erro ao criar pedido de pelúcia:", error);
-    res.status(500).json({ error: "Erro ao criar pedido de pelúcia" });
+    console.error("Erro ao criar pedido de prêmio:", error);
+    res.status(500).json({ error: "Erro ao criar pedido de prêmio" });
   }
 };
 
@@ -166,7 +166,7 @@ export const darBaixaPedidoPelucia = async (req, res) => {
           quantidade: quantidadeNumerica,
           pedidoPeluciaId: pedido.id,
           usuarioId: req.usuario.id,
-          observacao: `Producao de pelucia - Pedido ${pedido.id}`,
+          observacao: `Producao de premio - Pedido ${pedido.id}`,
         },
         { transaction },
       );
@@ -189,7 +189,7 @@ export const darBaixaPedidoPelucia = async (req, res) => {
       {
         lojaId: estoqueCentral.id,
         usuarioId: req.usuario.id,
-        observacao: `Produção de pelúcia - Pedido ${pedido.id}${pedido.observacao ? ` | ${pedido.observacao}` : ""}`,
+        observacao: `Produção de prêmio - Pedido ${pedido.id}${pedido.observacao ? ` | ${pedido.observacao}` : ""}`,
         dataMovimentacao: new Date(),
       },
       { transaction },
@@ -224,7 +224,7 @@ export const darBaixaPedidoPelucia = async (req, res) => {
     res.json(pedidoCompleto);
   } catch (error) {
     await transaction.rollback();
-    console.error("Erro ao dar baixa no pedido de pelúcia:", error);
-    res.status(500).json({ error: "Erro ao dar baixa no pedido de pelúcia" });
+    console.error("Erro ao dar baixa no pedido de prêmio:", error);
+    res.status(500).json({ error: "Erro ao dar baixa no pedido de prêmio" });
   }
 };

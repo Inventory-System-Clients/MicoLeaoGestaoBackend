@@ -200,7 +200,7 @@ const chamarOpenAIParaInterpretar = async ({ texto, lojas, maquinas }) => {
         "Quando o usuario disser que quer fazer uma movimentacao em determinada loja e maquina, preencha lojaId e maquinaId se conseguir identificar.",
         "Para movimentacoes, entenda entrada como IN e saida como OUT. Se o usuario disser entrada, contador entrada, in ou contador IN, preencha contadorIn com o numero informado.",
         "Para movimentacoes, se o usuario disser saida, contador saida, out ou contador OUT, preencha contadorOut com o numero informado.",
-        "Para movimentacoes, quando o usuario disser que vai abastecer, colocar, adicionar, repor, completar ou inserir uma quantidade de pelucias/produtos, preencha quantidadeAbastecida com esse numero.",
+        "Para movimentacoes, quando o usuario disser que vai abastecer, colocar, adicionar, repor, completar ou inserir uma quantidade de premios/pelucias/produtos, preencha quantidadeAbastecida com esse numero.",
         "Se o comando parecer complemento do comando anterior, preserve o contexto que vier no input, principalmente loja, maquina e movimentacao.",
         `Lojas disponiveis:\n${listaLojas || "- nenhuma loja cadastrada"}`,
         `Maquinas disponiveis:\n${listaMaquinas || "- nenhuma maquina cadastrada"}`,
@@ -589,7 +589,7 @@ const extrairQuantidadeAbastecidaPeloTexto = (texto) => {
   const textoNormalizado = normalizar(texto);
   const padroes = [
     /\b(?:abastecer|abastece|abasteci|abastecimento|colocar|coloquei|coloca|adicionar|adicionei|adiciona|add|repor|repor com|completei|completar|inserir|inseri)\b(?:\s+\w+){0,4}?\s+(\d{1,6})\b/,
-    /\b(\d{1,6})\s+(?:pelucias|pelucia|produtos|produto|unidades|unidade|itens|item)\b/,
+    /\b(\d{1,6})\s+(?:premios|premio|prêmios|prêmio|pelucias|pelucia|produtos|produto|unidades|unidade|itens|item)\b/,
   ];
 
   for (const padrao of padroes) {

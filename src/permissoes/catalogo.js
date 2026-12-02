@@ -205,7 +205,7 @@ export const CATALOGO = [
       },
       {
         chave: "maquinas.ajustarQuantidade",
-        nome: "Editar capacidade padrão e quantidade de pelúcias da máquina (ajuste)",
+        nome: "Editar capacidade padrão e quantidade de prêmios da máquina (ajuste)",
         somenteAdmin: true,
         rotas: ["PATCH /api/maquinas/:id/quantidade"],
         requer: ["maquinas.ver"],
@@ -839,11 +839,11 @@ export const CATALOGO = [
   },
   {
     area: "fabricacao",
-    nome: "Fabricação de Pelúcia",
+    nome: "Fabricação de Prêmios",
     acoes: [
       {
         chave: "fabricacao.tela",
-        nome: "Ver tela de Fabricação de Pelúcia",
+        nome: "Ver tela de Fabricação de Prêmios",
         telas: ["/fabricacao-pelucia"],
         perfisPadrao: ["FUNCIONARIO_ESTOQUE", "FUNCIONARIO_CADASTRO"],
         requer: ["insumos.ver", "receitas.ver", "pedidosPelucia.ver"],
@@ -869,17 +869,17 @@ export const CATALOGO = [
       },
       {
         chave: "pedidosPelucia.ver",
-        nome: "Ver pedidos de pelúcia",
+        nome: "Ver pedidos de prêmios",
         rotas: ["GET /api/pedidos-pelucia"],
       },
       {
         chave: "pedidosPelucia.criar",
-        nome: "Criar pedido de pelúcia",
+        nome: "Criar pedido de prêmio",
         rotas: ["POST /api/pedidos-pelucia"],
       },
       {
         chave: "pedidosPelucia.baixa",
-        nome: "Dar baixa em pedido de pelúcia",
+        nome: "Dar baixa em pedido de prêmio",
         rotas: ["PATCH /api/pedidos-pelucia/:id/baixa"],
       },
     ],

@@ -2459,13 +2459,13 @@ export const alertasBomDesempenho = async (req, res) => {
           usuarioAtual: metadadosAtual.usuarioNome,
           dataMovimentacaoAnterior: metadadosAnterior.dataMovimentacao,
           dataMovimentacaoAtual: metadadosAtual.dataMovimentacao,
-          mensagem: `A pelúcia está saindo ${
+          mensagem: `O prêmio está saindo ${
             estaAbaixoDaMeta ? "com menos jogadas" : "com mais jogadas"
           } que o esperado: na loja ${
             maquina.loja?.nome || "não informada"
           }, máquina ${
             maquina.nome || maquina.codigo || maquina.id
-          }, saiu com ${jogadasPorPelucia} jogada(s) por pelúcia; o esperado era ${jogadasEsperadas}.`,
+          }, saiu com ${jogadasPorPelucia} jogada(s) por prêmio; o esperado era ${jogadasEsperadas}.`,
         });
       }
     }
