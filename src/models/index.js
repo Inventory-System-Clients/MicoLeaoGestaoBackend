@@ -43,6 +43,7 @@ import ManutencaoPeca from "./ManutencaoPeca.js";
 import ManutencaoPecaQuebrada from "./ManutencaoPecaQuebrada.js";
 import Envio from "./Envio.js";
 import Lacre from "./Lacre.js";
+import Malote from "./Malote.js";
 import Transportador from "./Transportador.js";
 import ItemLacre from "./ItemLacre.js";
 import Compra from "./Compra.js";
@@ -644,6 +645,12 @@ Envio.belongsTo(Usuario, {
 });
 
 Envio.hasMany(Lacre, { foreignKey: "envioId", as: "lacres" });
+
+// Malotes de dinheiro (por loja; usados no Registrar Dinheiro)
+Malote.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
+Loja.hasMany(Malote, { foreignKey: "lojaId", as: "malotes" });
+Malote.belongsTo(RegistroDinheiro, { foreignKey: "registroDinheiroId", as: "registroDinheiro" });
+RegistroDinheiro.hasMany(Malote, { foreignKey: "registroDinheiroId", as: "malotes" });
 Lacre.belongsTo(Envio, { foreignKey: "envioId", as: "envio" });
 Lacre.belongsTo(Usuario, { foreignKey: "conferidoPorId", as: "conferidoPor" });
 
@@ -833,6 +840,7 @@ export {
   ManutencaoPecaQuebrada,
   Envio,
   Lacre,
+  Malote,
   ItemLacre,
   Transportador,
   Compra,

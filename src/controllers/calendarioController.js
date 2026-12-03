@@ -17,6 +17,7 @@ import {
 } from "../models/index.js";
 import { sincronizarTarefasAutomaticas, filtroPeriodoTarefa, prazoDaTarefa, nomesDasPessoas } from "./tarefaController.js";
 import { hojeBrasilia } from "../services/tarefaAcoes.js";
+import { eventosDeMalotes } from "./maloteController.js";
 
 // Calendário (Análise > Calendário, admin): junta tudo o que tem data no
 // sistema num formato só de evento:
@@ -309,6 +310,11 @@ const calendarioController = {
           data: compra.dataCompra,
           status: compra.status,
           link: "/compras",
+        })),
+        // Malotes: recolhimento e contagem (com quem faz)
+        ...(await eventosDeMalotes(inicio, fim).catch((e) => {
+          console.error("Erro ao carregar malotes no calendário:", e.message);
+          return [];
         })),
       ].filter((evento) => evento.data);
 

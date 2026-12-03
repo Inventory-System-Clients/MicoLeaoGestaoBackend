@@ -49,6 +49,7 @@ import cotacaoMoedaRoutes from "./cotacaoMoeda.routes.js";
 import permissoesRoutes from "./permissoes.routes.js";
 import tarefaRoutes from "./tarefa.routes.js";
 import calendarioRoutes from "./calendario.routes.js";
+import maloteRoutes from "./malote.routes.js";
 import { bloquearSeModoSegurancaAtivo } from "../middlewares/modoSeguranca.js";
 const router = express.Router();
 
@@ -109,5 +110,6 @@ router.use("/metas", metaRoutes);
 router.use("/visitas", visitaRoutes);
 router.use("/tarefas", tarefaRoutes);
 router.use("/calendario", calendarioRoutes);
+router.use("/malotes", maloteRoutes);
 
 export default router;

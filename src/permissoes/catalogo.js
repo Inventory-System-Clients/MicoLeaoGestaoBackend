@@ -1295,6 +1295,31 @@ export const CATALOGO = [
     ],
   },
   {
+    area: "malotes",
+    nome: "Malotes de dinheiro",
+    acoes: [
+      {
+        chave: "malotes.ver",
+        nome: "Malotes: ver os seus (recolhimento/contagem) e marcar recolhido ou contado",
+        rotas: ["GET /api/malotes", "PATCH /api/malotes/:id/recolher", "PATCH /api/malotes/:id/contar"],
+        telas: ["/malotes"],
+      },
+      {
+        chave: "malotes.gerenciar",
+        nome: "Malotes: cadastrar, editar, excluir, desfazer e ver todos",
+        rotas: [
+          "GET /api/malotes/opcoes",
+          "GET /api/malotes/disponiveis",
+          "POST /api/malotes",
+          "PUT /api/malotes/:id",
+          "DELETE /api/malotes/:id",
+          "PATCH /api/malotes/:id/desfazer",
+        ],
+        requer: ["malotes.ver"],
+      },
+    ],
+  },
+  {
     area: "usuarios",
     nome: "Usuários",
     acoes: [

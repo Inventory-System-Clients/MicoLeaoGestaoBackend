@@ -16,6 +16,7 @@ import {
   Veiculo,
 } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
+import { malotesParaRotas } from "./maloteController.js";
 import { randomUUID } from "node:crypto";
 
 const includeRoteiro = [
@@ -511,9 +512,18 @@ export const listarRoteiros = async (req, res) => {
     if (historico) roteiros = roteiros.slice(0, 200);
 
     const minhas = new Set(minhasIds.map(String));
+    // Malotes pra recolher nas paradas (rotas não finalizadas)
+    const malotesPorRota = await malotesParaRotas(
+      roteiros.filter((rota) => rota.status !== "FINALIZADA"),
+      req.usuario,
+    ).catch((e) => {
+      console.error("Erro ao carregar malotes das rotas:", e.message);
+      return new Map();
+    });
     res.json(
       roteiros.map((roteiro) => ({
         ...ordenarItens(roteiro),
+        malotes: malotesPorRota.get(roteiro.id) || [],
         // pode iniciar/conferir/finalizar (senão só acompanha)
         souDaRota:
           verTodos ||

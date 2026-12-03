@@ -25,6 +25,9 @@ const ROTAS_PROPRIAS = ["roteiros.ver", "roteiros.executar", "roteiros.criar", "
 // Todo mundo vê e trabalha nas próprias tarefas (Análise > Tarefas)
 const TAREFAS = ["tarefas.minhas"];
 
+// Todo mundo vê os malotes em que foi escolhido (recolher/contar) e marca feito
+const MALOTES = ["malotes.ver"];
+
 // Todo mundo vê o estoque das lojas do seu cadastro (só consulta)
 const ESTOQUE_MINHAS_LOJAS = ["estoque.minhasLojas"];
 
@@ -34,14 +37,15 @@ const ESTOQUE_MINHAS_LOJAS = ["estoque.minhasLojas"];
 export const PADRAO_PERFIS_RESTRITOS = {
   // Rotas: vê as que está e as que passam pelas lojas dela; faz as que está
   // Também cria as próprias rotas (precisa estar nela)
-  CONSULTOR_VENDAS: ["ponto.bater", "metas.minhas", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS],
+  CONSULTOR_VENDAS: ["ponto.bater", "metas.minhas", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Faz as rotas dele: inicia, entrega nas paradas e finaliza devolvendo o veículo
-  MOTORISTA: ["ponto.bater", "metas.minhas", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS],
+  MOTORISTA: ["ponto.bater", "metas.minhas", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Mesmo trabalho do Consultor (ponto + movimentação nas lojas dele), sem metas
   // Rotas: vê as que está e as que passam pelas lojas dele; faz as que está
-  ABASTECEDOR: ["ponto.bater", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS],
+  ABASTECEDOR: ["ponto.bater", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Começa só com as metas por loja; os outros acessos vêm depois
-  FINANCEIRO: ["ponto.bater", "metas.minhas", "metas.gerenciar", ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS],
+  // Malotes: cadastra e acompanha todos (dinheiro é com o Financeiro)
+  FINANCEIRO: ["ponto.bater", "metas.minhas", "metas.gerenciar", ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES, "malotes.gerenciar"],
   // Cria e acompanha as rotas, vê os envios e acompanha as metas por loja.
   // Trabalha em todas as lojas (movimentação e lacre)
   GERENTE_VENDAS: [
@@ -49,7 +53,7 @@ export const PADRAO_PERFIS_RESTRITOS = {
     "visitas.registrar",
     "lojas.todas",
     ...MANUTENCAO_BASICA,
-    ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS,
+    ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES,
     "roteiros.ver",
     "roteiros.verTodos",
     "roteiros.executar", // quando está na rota: inicia, entrega e finaliza

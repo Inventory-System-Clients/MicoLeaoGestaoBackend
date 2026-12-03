@@ -10,6 +10,7 @@ import {
   Usuario,
 } from "../models/index.js";
 import { calcularGastoFixoProporcionalPeriodo } from "../services/gastoFixoService.js";
+import { vincularMalotesAoRegistro } from "./maloteController.js";
 import {
   calcularCustoMedioProdutos,
   buscarHistoricoCustoProduto,
@@ -235,6 +236,7 @@ const registroDinheiroController = {
         conferidoPorId,
         comprovanteUrl,
         gastosVariaveis = [],
+        maloteIds = [],
       } = req.body;
 
       const ehRegistroTotalLoja = !!registrarTotalLoja;
@@ -469,6 +471,16 @@ const registroDinheiroController = {
           );
 
           await GastoVariavel.bulkCreate(payloadGastosVariaveis, {
+            transaction,
+          });
+        }
+
+        // Malotes contados da loja usados neste registro (os valores se somam no Dinheiro)
+        if (ehRegistroTotalLoja && Array.isArray(maloteIds) && maloteIds.length > 0) {
+          await vincularMalotesAoRegistro({
+            maloteIds,
+            lojaId: loja,
+            registroId: registro.id,
             transaction,
           });
         }
