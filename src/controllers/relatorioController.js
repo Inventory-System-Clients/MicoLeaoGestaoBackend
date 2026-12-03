@@ -76,7 +76,9 @@ import {
   col,
   cast,
   where as sequelizeWhere,
+  QueryTypes,
 } from "sequelize";
+import { sequelize } from "../database/connection.js";
 import {
   Movimentacao,
   MovimentacaoProduto,
@@ -780,8 +782,13 @@ export const balançoSemanal = async (req, res) => {
 export const alertasEstoque = async (req, res) => {
   try {
     const { lojaId } = req.query;
-    const whereMaquina = { ativo: true };
+    // Paginação opcional (Dashboard): ?pagina=1&porPagina=8. Sem ela, devolve
+    // todos (o sino de alertas usa assim).
+    const pagina = Math.max(1, Number.parseInt(req.query.pagina, 10) || 0);
+    const porPagina = Math.min(100, Math.max(1, Number.parseInt(req.query.porPagina, 10) || 8));
+    const paginado = Boolean(req.query.pagina);
 
+    const whereMaquina = { ativo: true };
     if (lojaId) {
       whereMaquina.lojaId = lojaId;
     }
@@ -797,41 +804,30 @@ export const alertasEstoque = async (req, res) => {
       ],
     });
 
+    // Última movimentação de cada máquina numa consulta só (antes era 1 consulta
+    // por máquina, o que deixava o Dashboard lento).
+    const ultimas = maquinas.length
+      ? await sequelize.query(
+          `SELECT DISTINCT ON ("maquinaId") id, "maquinaId", "dataColeta", "totalPos"
+             FROM movimentacoes
+            WHERE "maquinaId" IN (:ids)
+            ORDER BY "maquinaId", "dataColeta" DESC, "createdAt" DESC`,
+          {
+            replacements: { ids: maquinas.map((m) => m.id) },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : [];
+    const ultimaPorMaquina = new Map(ultimas.map((u) => [u.maquinaId, u]));
+
     const alertas = [];
 
     for (const maquina of maquinas) {
-      const ultimaMovimentacao = await Movimentacao.findOne({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-        include: [
-          {
-            model: MovimentacaoProduto,
-            as: "detalhesProdutos",
-            include: [
-              {
-                model: Produto,
-                as: "produto",
-                attributes: ["id", "nome", "emoji"],
-              },
-            ],
-          },
-        ],
-      });
-
+      const ultimaMovimentacao = ultimaPorMaquina.get(maquina.id);
       const estoqueAtual = ultimaMovimentacao ? ultimaMovimentacao.totalPos : 0;
       const estoqueMinimo =
         (maquina.capacidadePadrao * maquina.percentualAlertaEstoque) / 100;
       const percentualAtual = (estoqueAtual / maquina.capacidadePadrao) * 100;
-
-      // Pegar produtos únicos da última movimentação
-      const produtosUnicos = [
-        ...new Map(
-          (ultimaMovimentacao?.detalhesProdutos ?? []).map((d) => [
-            d.produtoId,
-            { nome: d.produto?.nome, emoji: d.produto?.emoji },
-          ]),
-        ).values(),
-      ];
 
       if (estoqueAtual < estoqueMinimo) {
         alertas.push({
@@ -841,7 +837,7 @@ export const alertasEstoque = async (req, res) => {
             nome: maquina.nome,
             loja: maquina.loja?.nome,
           },
-          produtos: produtosUnicos,
+          produtos: [],
           estoqueAtual,
           capacidadePadrao: maquina.capacidadePadrao,
           estoqueMinimo,
@@ -854,6 +850,7 @@ export const alertasEstoque = async (req, res) => {
                 ? "ALTO"
                 : "MÉDIO",
           ultimaAtualizacao: ultimaMovimentacao?.dataColeta,
+          _movimentacaoId: ultimaMovimentacao?.id,
         });
       }
     }
@@ -862,9 +859,40 @@ export const alertasEstoque = async (req, res) => {
       (a, b) => parseFloat(a.percentualAtual) - parseFloat(b.percentualAtual),
     );
 
+    const totalAlertas = alertas.length;
+    const totalPaginas = Math.max(1, Math.ceil(totalAlertas / porPagina));
+    const paginaAtual = Math.min(pagina || 1, totalPaginas);
+    const lista = paginado
+      ? alertas.slice((paginaAtual - 1) * porPagina, paginaAtual * porPagina)
+      : alertas;
+
+    // Produtos da última movimentação: só dos alertas que vão ser devolvidos
+    const idsMov = lista.map((a) => a._movimentacaoId).filter(Boolean);
+    const detalhes = idsMov.length
+      ? await MovimentacaoProduto.findAll({
+          where: { movimentacaoId: idsMov },
+          attributes: ["movimentacaoId", "produtoId"],
+          include: [
+            { model: Produto, as: "produto", attributes: ["id", "nome", "emoji"] },
+          ],
+        })
+      : [];
+    const produtosPorMov = new Map();
+    for (const d of detalhes) {
+      if (!produtosPorMov.has(d.movimentacaoId)) produtosPorMov.set(d.movimentacaoId, new Map());
+      produtosPorMov
+        .get(d.movimentacaoId)
+        .set(d.produtoId, { nome: d.produto?.nome, emoji: d.produto?.emoji });
+    }
+    for (const alerta of lista) {
+      alerta.produtos = [...(produtosPorMov.get(alerta._movimentacaoId)?.values() ?? [])];
+      delete alerta._movimentacaoId;
+    }
+
     res.json({
-      totalAlertas: alertas.length,
-      alertas,
+      totalAlertas,
+      alertas: lista,
+      ...(paginado ? { pagina: paginaAtual, porPagina, totalPaginas } : {}),
     });
   } catch (error) {
     console.error("Erro ao buscar alertas de estoque:", error);

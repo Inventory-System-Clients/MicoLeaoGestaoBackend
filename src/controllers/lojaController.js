@@ -1,4 +1,14 @@
-import { Loja, Maquina, UsuarioLoja, ExtintorLoja, Shopping } from "../models/index.js";
+import { QueryTypes } from "sequelize";
+import { sequelize } from "../database/connection.js";
+import {
+  Loja,
+  Maquina,
+  UsuarioLoja,
+  ExtintorLoja,
+  Shopping,
+  EstoqueLoja,
+  Produto,
+} from "../models/index.js";
 import {
   STATUS_LOJA_EM_IMPLANTACAO,
   ehLojaDeProjetoEmImplantacao,
@@ -63,6 +73,67 @@ const normalizarValorFichaPadrao = (valor) => {
 };
 
 // US04 - Listar todas as lojas
+// Visão das Lojas: estoque e últimas 50 movimentações de várias lojas numa
+// chamada só (antes a tela fazia 2 pedidos por loja). ?ids=uuid1,uuid2,...
+// Respeita os mesmos acessos das rotas antigas (estoque.ver / movimentacoes.ver).
+export const dadosVisaoLojas = async (req, res) => {
+  try {
+    const ids = String(req.query.ids || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+      .slice(0, 1000);
+    const estoques = {};
+    const movimentacoes = {};
+    if (ids.length === 0) return res.json({ estoques, movimentacoes });
+
+    if (temAcao(req.usuario, "estoque.ver")) {
+      const itens = await EstoqueLoja.findAll({
+        where: { lojaId: ids },
+        include: [
+          {
+            model: Produto,
+            as: "produto",
+            attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+          },
+        ],
+        order: [["createdAt", "DESC"]],
+      });
+      for (const item of itens) {
+        (estoques[item.lojaId] ||= []).push(item.toJSON());
+      }
+    }
+
+    if (temAcao(req.usuario, "movimentacoes.ver")) {
+      // Mesmo critério da listagem antiga: loja atual da máquina, mais recentes primeiro
+      const linhas = await sequelize.query(
+        `SELECT * FROM (
+           SELECT m.id, m."maquinaId", m.sairam, m.fichas, m.contador_in AS "contadorIn",
+                  m."dataColeta", m."createdAt", mq."lojaId",
+                  ROW_NUMBER() OVER (PARTITION BY mq."lojaId" ORDER BY m."dataColeta" DESC) AS rn
+             FROM movimentacoes m
+             JOIN maquinas mq ON mq.id = m."maquinaId"
+            WHERE mq."lojaId" IN (:ids)
+         ) t
+         WHERE rn <= 50
+         ORDER BY "lojaId", "dataColeta" DESC`,
+        { replacements: { ids }, type: QueryTypes.SELECT },
+      );
+      for (const { rn, ...mov } of linhas) {
+        (movimentacoes[mov.lojaId] ||= []).push({
+          ...mov,
+          dataMovimentacao: mov.dataColeta || mov.createdAt || null,
+        });
+      }
+    }
+
+    res.json({ estoques, movimentacoes });
+  } catch (error) {
+    console.error("Erro ao carregar dados da visão das lojas:", error);
+    res.status(500).json({ error: "Erro ao carregar dados da visão das lojas" });
+  }
+};
+
 export const listarLojas = async (req, res) => {
   try {
     let lojas;

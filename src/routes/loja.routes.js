@@ -5,6 +5,7 @@ import {
   criarLoja,
   atualizarLoja,
   deletarLoja,
+  dadosVisaoLojas,
 } from "../controllers/lojaController.js";
 import { documentosDe } from "../controllers/documentoController.js";
 import {
@@ -16,6 +17,7 @@ import {
 const router = express.Router();
 
 router.get("/", autenticar, listarLojas);
+router.get("/visao-dados", autenticar, dadosVisaoLojas);
 
 // Documentos em PDF da loja (contratos): quem cadastra/edita loja
 const documentosLoja = documentosDe("LOJA");

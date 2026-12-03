@@ -59,7 +59,7 @@ export const CATALOGO = [
       {
         chave: "lojas.ver",
         nome: "Ver lojas",
-        rotas: ["GET /api/lojas", "GET /api/lojas/:id"],
+        rotas: ["GET /api/lojas", "GET /api/lojas/visao-dados", "GET /api/lojas/:id"],
         telas: ["/lojas", "/lojas/:id"],
       },
       {
