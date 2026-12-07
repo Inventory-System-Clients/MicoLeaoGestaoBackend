@@ -15,7 +15,7 @@ const texto = (valor, max = 30) => {
 const lerKm = (km, atual) => {
   const numero = Math.floor(Number(km));
   if (km === undefined || km === null || String(km).trim() === "" || !Number.isFinite(numero) || numero < 0) {
-    throw erroTarefa(400, "Informe a quilometragem do carro.");
+    throw erroTarefa(400, "Informe a quilometragem do veículo.");
   }
   if (numero < Number(atual || 0)) throw erroTarefa(400, `A quilometragem não pode ser menor que ${atual} km.`);
   return numero;
@@ -50,13 +50,13 @@ export const carroComPessoa = async (usuarioId, { transaction } = {}) => {
 export const retirarCarro = async (usuario, corpo) =>
   sequelize.transaction(async (transaction) => {
     const jaTem = await carroComPessoa(usuario.id, { transaction });
-    if (jaTem) throw erroTarefa(409, `Você já está com o carro ${jaTem.veiculo.nome}. Devolva antes de pegar outro.`);
+    if (jaTem) throw erroTarefa(409, `Você já está com ${jaTem.veiculo.nome}. Devolva antes de pegar outro.`);
     const veiculo = corpo?.veiculoId
       ? await Veiculo.findByPk(corpo.veiculoId, { transaction, lock: transaction.LOCK.UPDATE })
       : null;
-    if (!veiculo) throw erroTarefa(400, "Escolha o carro.");
-    if (veiculo.parada) throw erroTarefa(409, "Esse carro está parado (fora de uso).");
-    if (veiculo.emUso) throw erroTarefa(409, "Esse carro já está em uso com outra pessoa.");
+    if (!veiculo) throw erroTarefa(400, "Escolha o veículo.");
+    if (veiculo.parada) throw erroTarefa(409, "Esse veículo está parado (fora de uso).");
+    if (veiculo.emUso) throw erroTarefa(409, "Esse veículo já está em uso com outra pessoa.");
     const km = lerKm(corpo.km, veiculo.km);
     const agora = new Date();
     const dados = {
@@ -90,7 +90,7 @@ export const retirarCarro = async (usuario, corpo) =>
 export const devolverCarro = async (usuario, corpo) =>
   sequelize.transaction(async (transaction) => {
     const comigo = await carroComPessoa(usuario.id, { transaction });
-    if (!comigo) throw erroTarefa(409, "Você não está com nenhum carro.");
+    if (!comigo) throw erroTarefa(409, "Você não está com nenhum veículo.");
     const veiculo = await Veiculo.findByPk(comigo.veiculo.id, { transaction, lock: transaction.LOCK.UPDATE });
     const km = lerKm(corpo?.km, veiculo.km);
     await veiculo.update(

@@ -371,7 +371,7 @@ export const retirarCarroAgenda = async (req, res) => {
     const veiculo = await retirarCarro(req.usuario, req.body || {});
     res.status(201).json({ ok: true, veiculo: { id: veiculo.id, nome: veiculo.nome, km: veiculo.km } });
   } catch (error) {
-    responder(res, error, "Erro ao retirar o carro");
+    responder(res, error, "Erro ao pegar o veículo");
   }
 };
 
@@ -381,6 +381,6 @@ export const devolverCarroAgenda = async (req, res) => {
     const { veiculo, kmRodado } = await devolverCarro(req.usuario, req.body || {});
     res.json({ ok: true, veiculo: { id: veiculo.id, nome: veiculo.nome, km: veiculo.km }, kmRodado });
   } catch (error) {
-    responder(res, error, "Erro ao devolver o carro");
+    responder(res, error, "Erro ao devolver o veículo");
   }
 };
