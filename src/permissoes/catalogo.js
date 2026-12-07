@@ -9,7 +9,6 @@
 // - ação só de tela (sem rotas) informa `perfisPadrao` (quem vê a tela hoje).
 //
 // Campos opcionais:
-//   somenteAdmin: não pode ser dada a quem não é Admin (ex.: gerenciar usuários)
 //   requer: outras ações que precisam vir junto (a tela marca sozinha)
 //   capacidade: ação sem rota própria, conferida dentro do controller com
 //     temAcao(usuario, chave) (ex.: ver valores em R$). Usa `perfisPadrao`.
@@ -206,7 +205,6 @@ export const CATALOGO = [
       {
         chave: "maquinas.ajustarQuantidade",
         nome: "Editar capacidade padrão e quantidade de prêmios da máquina (ajuste)",
-        somenteAdmin: true,
         rotas: ["PATCH /api/maquinas/:id/quantidade"],
         requer: ["maquinas.ver"],
       },
@@ -919,6 +917,12 @@ export const CATALOGO = [
         nome: "Devolver peça",
         rotas: ["POST /api/pecas/:id/devolver"],
       },
+      {
+        chave: "pecas.carrinhoProprio",
+        nome: "Tem carrinho de peças próprio (vê só as suas e devolve pelo carrinho)",
+        capacidade: true,
+        perfisPadrao: ["FUNCIONARIO"],
+      },
     ],
   },
   {
@@ -972,9 +976,15 @@ export const CATALOGO = [
         requer: ["manutencao.ver"],
       },
       {
+        chave: "manutencao.aceitarNaLoja",
+        nome: "Aceitar manutenções das lojas dele (mesmo sem ser do setor)",
+        capacidade: true,
+        perfisPadrao: [],
+        requer: ["manutencao.ver"],
+      },
+      {
         chave: "manutencao.administrar",
         nome: "Reenviar manutenção e finalizar lançando o gasto",
-        somenteAdmin: true,
         rotas: ["POST /api/manutencoes/:id/reenviar", "POST /api/manutencoes/:id/finalizar"],
         requer: ["manutencao.ver"],
       },
@@ -1094,6 +1104,12 @@ export const CATALOGO = [
       { chave: "veiculos.criar", nome: "Cadastrar veículo", rotas: ["POST /api/veiculos"] },
       { chave: "veiculos.editar", nome: "Editar veículo", rotas: ["PUT /api/veiculos/:id"] },
       { chave: "veiculos.excluir", nome: "Excluir veículo", rotas: ["DELETE /api/veiculos/:id"] },
+      {
+        chave: "veiculos.excluirComHistorico",
+        nome: "Excluir veículo com histórico (apaga o histórico de uso junto)",
+        capacidade: true,
+        perfisPadrao: [],
+      },
     ],
   },
   {
@@ -1105,6 +1121,13 @@ export const CATALOGO = [
         nome: "Assistir treinamentos",
         rotas: ["GET /api/treinamentos/videos"],
         telas: ["/treinamentos"],
+      },
+      {
+        chave: "treinamentos.verTodos",
+        nome: "Ver todos os vídeos (inativos e de todos os perfis)",
+        capacidade: true,
+        perfisPadrao: ["FUNCIONARIO_CADASTRO"],
+        requer: ["treinamentos.ver"],
       },
       {
         chave: "treinamentos.enviarFeedback",
@@ -1175,7 +1198,6 @@ export const CATALOGO = [
         chave: "sistema.limpezaDados",
         nome: "Limpar dados antigos",
         rotas: ["GET /api/admin/verificar-limpeza", "POST /api/admin/limpar-dados-antigos"],
-        somenteAdmin: true,
       },
     ],
   },
@@ -1229,7 +1251,6 @@ export const CATALOGO = [
       {
         chave: "ponto.gerenciar",
         nome: "Controle de ponto: ver todos, ajustar batidas, locais e jornadas",
-        somenteAdmin: true,
         rotas: [
           "GET /api/ponto/admin/painel",
           "GET /api/ponto/admin/batidas",
@@ -1332,7 +1353,12 @@ export const CATALOGO = [
           "GET /api/permissoes/catalogo",
         ],
         telas: ["/usuarios", "/usuarios/novo", "/usuarios/:id/editar"],
-        somenteAdmin: true,
+      },
+      {
+        chave: "perfis.gerenciar",
+        nome: "Cadastrar, editar e excluir perfis (e as permissões padrão de cada um)",
+        rotas: ["GET /api/perfis/catalogo", "POST /api/perfis", "PUT /api/perfis/:chave", "DELETE /api/perfis/:chave"],
+        telas: ["/perfis"],
       },
     ],
   },

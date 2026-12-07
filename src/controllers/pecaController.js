@@ -1,3 +1,4 @@
+import { temAcao, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
 import { sequelize } from "../database/connection.js";
 import {
   EstoquePecaFuncionario,
@@ -297,10 +298,10 @@ export const devolverPecaFuncionario = async (req, res) => {
     const quantidadeNumerica = Number(quantidade);
     const funcionarioId = req.usuario.id;
 
-    if (req.usuario.role !== "FUNCIONARIO") {
+    if (!temAcao(req.usuario, "pecas.carrinhoProprio")) {
       await transaction.rollback();
       return res.status(403).json({
-        error: "Apenas funcionario pode devolver peca pelo proprio carrinho",
+        error: "Só quem tem carrinho de peças próprio pode devolver peça pelo carrinho",
       });
     }
 
@@ -400,7 +401,7 @@ export const listarEstoquePecasFuncionario = async (req, res) => {
   try {
     const where = {};
 
-    if (req.usuario.role === "FUNCIONARIO") {
+    if (temAcao(req.usuario, "pecas.carrinhoProprio") && !ehPerfilAcessoTotal(req.usuario.role)) {
       where.funcionarioId = req.usuario.id;
     } else if (req.query.funcionarioId) {
       where.funcionarioId = req.query.funcionarioId;

@@ -10,6 +10,7 @@
     "migrate": "node src/database/migrate.js",
     "seed": "node src/database/seed.js",
     "verificar:permissoes": "node --env-file-if-exists=.env.teste scripts/verificarPermissoes.js",
+    "comparar:perfis": "node --env-file-if-exists=.env.teste scripts/compararPerfis.js",
     "dev:teste": "nodemon --exec \"node --env-file=.env.teste\" src/server.js",
     "seed:teste": "node --env-file=.env.teste src/database/seed-admin.js && node --env-file=.env.teste src/database/seed-teste.js"
   },

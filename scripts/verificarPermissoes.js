@@ -5,18 +5,18 @@
 //    catálogo existe).
 // 2. As rotas de uma mesma ação têm hoje os mesmos perfis com acesso.
 // 3. Ação só de tela tem `perfisPadrao`.
-// 4. Sem ajustes, perfis antigos seguem exatamente as regras de antes
-//    (a checagem central nunca bloqueia nem libera nada para eles).
-// 5. Perfis novos sem ajustes são barrados em todas as rotas, menos o perfil.
+// 4. Com os perfis iniciais (os de antes do cadastro de perfis, 07/12/2026),
+//    cada perfil é liberado exatamente nas rotas das ações da sua lista e
+//    barrado no resto (menos as rotas sempre liberadas).
 import { listarRotasDaApi } from "../src/permissoes/rotasDaApi.js";
 import { ACOES } from "../src/permissoes/catalogo.js";
 import {
-  PERFIS_LEGADOS,
-  PADRAO_PERFIS_RESTRITOS,
   ROTAS_SEMPRE_LIBERADAS,
+  calcularPadroes,
   decidirAcesso,
   encontrarRota,
 } from "../src/permissoes/acessos.js";
+import { usarPerfisEmMemoria } from "../src/permissoes/perfisCache.js";
 
 const problemas = [];
 const rotulo = (r) => `${r.metodo} ${r.caminho}`;
@@ -59,7 +59,7 @@ for (const acao of ACOES) {
     problemas.push(`[${acao.chave}] rotas com perfis diferentes: ${[...conjuntos].join(" | ")}`);
   }
   // 3. Ação só de tela
-  if (!acao.rotas?.length && !acao.perfisPadrao && !acao.somenteAdmin) {
+  if (!acao.rotas?.length && !acao.perfisPadrao) {
     problemas.push(`[${acao.chave}] ação só de tela sem perfisPadrao`);
   }
   for (const req of acao.requer || []) {
@@ -67,27 +67,23 @@ for (const acao of ACOES) {
   }
 }
 
-// 4 e 5. Simulação sem ajustes
+// 4. Simulação com os perfis iniciais, sem ajustes
+const padroes = calcularPadroes(rotas);
+usarPerfisEmMemoria(Object.entries(padroes).map(([chave, acoes]) => ({ chave, acoes, limites: {} })));
 for (const rota of autenticadas) {
   const exemplo = rota.caminho.replace(/:[^/]+/g, "x1");
-  for (const role of PERFIS_LEGADOS) {
+  const sempre = ROTAS_SEMPRE_LIBERADAS.includes(rotulo(rota));
+  const chave = donoDaRota.get(rotulo(rota));
+  for (const [role, acoes] of Object.entries(padroes)) {
     const decisao = decidirAcesso({ role, acessosPersonalizados: {} }, rota.metodo, exemplo);
-    if (decisao !== "SEGUIR") {
-      problemas.push(`${role} sem ajuste teria ${decisao} em ${rotulo(rota)} (deveria seguir a regra atual)`);
-    }
-  }
-  for (const role of Object.keys(PADRAO_PERFIS_RESTRITOS)) {
-    const decisao = decidirAcesso({ role, acessosPersonalizados: {} }, rota.metodo, exemplo);
-    const sempre = ROTAS_SEMPRE_LIBERADAS.includes(rotulo(rota));
-    const chave = donoDaRota.get(rotulo(rota));
-    const esperado = sempre
-      ? "SEGUIR"
-      : PADRAO_PERFIS_RESTRITOS[role].includes(chave)
-        ? "LIBERAR"
-        : "NEGAR";
+    const esperado = sempre ? "SEGUIR" : acoes.includes(chave) ? "LIBERAR" : "NEGAR";
     if (decisao !== esperado) {
       problemas.push(`${role} teria ${decisao} em ${rotulo(rota)} (esperado ${esperado})`);
     }
+  }
+  for (const role of ["ADMIN", "DESENVOLVEDOR"]) {
+    const decisao = decidirAcesso({ role, acessosPersonalizados: {} }, rota.metodo, exemplo);
+    if (decisao !== "SEGUIR") problemas.push(`${role} teria ${decisao} em ${rotulo(rota)} (acesso total)`);
   }
 }
 
@@ -99,6 +95,6 @@ if (problemas.length) {
   process.exit(1);
 }
 console.log(
-  "\n✅ Catálogo confere: sem ajuste, perfis antigos seguem as mesmas regras de rota de antes (limites padrão à parte: ver LIMITES_PADRAO).",
+  "\n✅ Catálogo confere: toda rota numa ação, e cada perfil é liberado só nas ações da sua lista.",
 );
 process.exit(0);

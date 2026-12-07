@@ -27,7 +27,7 @@ const TreinamentoVideo = sequelize.define(
       allowNull: true,
     },
     tipoUsuario: {
-      type: DataTypes.STRING(30),
+      type: DataTypes.STRING(40),
       allowNull: false,
       defaultValue: "TODOS",
       field: "tipo_usuario",

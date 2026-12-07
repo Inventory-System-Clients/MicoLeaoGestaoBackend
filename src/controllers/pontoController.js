@@ -1,3 +1,5 @@
+import { ehPerfilAcessoTotal, PERFIS_ACESSO_TOTAL } from "../permissoes/acessos.js";
+import { listaDePerfis } from "../permissoes/perfisCache.js";
 import { Op } from "sequelize";
 import { RegistroPonto, LocalPonto, Usuario, Loja, PeriodoCalendario, PontoExtraDia } from "../models/index.js";
 import {
@@ -17,8 +19,11 @@ import {
   valorDaDiaria,
 } from "../utils/ponto.js";
 
-// Admin e Desenvolvedor não batem ponto
-const PERFIS_SEM_PONTO = ["ADMIN", "DESENVOLVEDOR"];
+// Admin e Desenvolvedor (perfis de acesso total) não batem ponto
+const semPonto = (role) => ehPerfilAcessoTotal(role);
+const perfisSemPonto = () => [
+  ...new Set([...PERFIS_ACESSO_TOTAL, ...listaDePerfis().filter((p) => p.acessoTotal).map((p) => p.chave)]),
+];
 
 const DIA_VALIDO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -113,7 +118,7 @@ const espelhoDoUsuario = async (usuario, inicio, fim, feriados = null) =>
 
 const funcionariosComPonto = () =>
   Usuario.findAll({
-    where: { ativo: true, role: { [Op.notIn]: PERFIS_SEM_PONTO } },
+    where: { ativo: true, role: { [Op.notIn]: perfisSemPonto() } },
     attributes: ATRIBUTOS_USUARIO,
     order: [["nome", "ASC"]],
   });
@@ -160,7 +165,7 @@ const pontoController = {
           escala: usuario.escala || "DIARIA",
         },
         calendario: { mes, dias: calendario },
-        semPonto: PERFIS_SEM_PONTO.includes(usuario.role),
+        semPonto: semPonto(usuario.role),
         ultima: ultima ? formatar(ultima) : null,
         proximas: proximasBatidas(ultima),
         hoje: diaAtual,
@@ -178,7 +183,7 @@ const pontoController = {
   // Bater o ponto. Hora e local mais próximo são decididos aqui no servidor.
   async bater(req, res) {
     const usuario = req.usuario;
-    if (PERFIS_SEM_PONTO.includes(usuario.role)) {
+    if (semPonto(usuario.role)) {
       return res.status(400).json({ error: "Administrador não bate ponto." });
     }
     const { tipo, observacao } = req.body;
@@ -407,7 +412,7 @@ const pontoController = {
       if (!Number.isFinite(momento.getTime())) return res.status(400).json({ error: "Data e hora inválidas." });
       if (momento > new Date()) return res.status(400).json({ error: "Não dá para lançar batida no futuro." });
       const usuario = await Usuario.findByPk(usuarioId);
-      if (!usuario || PERFIS_SEM_PONTO.includes(usuario.role)) {
+      if (!usuario || semPonto(usuario.role)) {
         return res.status(404).json({ error: "Funcionário não encontrado" });
       }
       const dataReferencia = DIA_VALIDO.test(req.body.dataReferencia || "")
@@ -608,7 +613,7 @@ const pontoController = {
       const { usuarioId, dia, forma, observacao } = req.body;
       if (!DIA_VALIDO.test(dia || "")) return res.status(400).json({ error: "Dia inválido." });
       const usuario = await Usuario.findByPk(usuarioId, { attributes: ATRIBUTOS_USUARIO });
-      if (!usuario || PERFIS_SEM_PONTO.includes(usuario.role)) return res.status(404).json({ error: "Funcionário não encontrado" });
+      if (!usuario || semPonto(usuario.role)) return res.status(404).json({ error: "Funcionário não encontrado" });
       if (forma === "HORA_EXTRA") {
         await PontoExtraDia.destroy({ where: { usuarioId, dia } });
         return res.json({ ok: true, forma: "HORA_EXTRA" });

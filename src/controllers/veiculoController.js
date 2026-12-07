@@ -1,3 +1,4 @@
+import { temAcao } from "../permissoes/acessos.js";
 import { Veiculo, MovimentacaoVeiculo, GastoVariavel, Roteiro } from "../models/index.js";
 import { sequelize } from "../database/connection.js";
 import { pegarVeiculo, devolverVeiculo, painelDeVeiculos, viagensDeVeiculos } from "../services/veiculoUso.js";
@@ -86,9 +87,9 @@ const veiculoController = {
         GastoVariavel.count({ where: { veiculoId: id } }),
       ]);
       if (movimentos || gastos || veiculo.emUso) {
-        if (!["ADMIN", "DESENVOLVEDOR"].includes(req.usuario?.role)) {
+        if (!temAcao(req.usuario, "veiculos.excluirComHistorico")) {
           return res.status(403).json({
-            error: `${veiculo.nome} tem histórico. Só o administrador pode excluir; se quiser só tirar de uso, use "Parar".`,
+            error: `${veiculo.nome} tem histórico. Excluir veículo com histórico precisa da permissão "Excluir veículo com histórico"; se quiser só tirar de uso, use "Parar".`,
           });
         }
         if (String(req.query.confirmar) !== "1") {

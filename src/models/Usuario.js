@@ -26,19 +26,9 @@ const Usuario = sequelize.define(
       type: DataTypes.STRING(255),
       allowNull: false,
     },
+    // Chave do perfil (tabela `perfis`). Era ENUM até 07/12/2026.
     role: {
-      type: DataTypes.ENUM(
-        "ADMIN",
-        "FUNCIONARIO",
-        "DESENVOLVEDOR",
-        "FUNCIONARIO_ESTOQUE",
-        "FUNCIONARIO_CADASTRO",
-        "CONSULTOR_VENDAS",
-        "MOTORISTA",
-        "ABASTECEDOR",
-        "FINANCEIRO",
-        "GERENTE_VENDAS",
-      ),
+      type: DataTypes.STRING(40),
       allowNull: false,
       defaultValue: "FUNCIONARIO",
     },

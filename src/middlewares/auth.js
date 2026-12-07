@@ -1,7 +1,7 @@
 import jwt from "jsonwebtoken";
 import { Usuario } from "../models/index.js";
 import LogAtividade from "../models/LogAtividade.js";
-import { decidirAcesso } from "../permissoes/acessos.js";
+import { decidirAcesso, temAcao } from "../permissoes/acessos.js";
 
 export const isAdminOuDesenvolvedor = (role) =>
   role === "ADMIN" || role === "DESENVOLVEDOR";
@@ -132,12 +132,8 @@ export const requireAdminCadastroOuEstoque = (req, res, next) => {
 export const verificarPermissaoLoja = (acao = "visualizar") => {
   return async (req, res, next) => {
     try {
-      // Admin, desenvolvedor, funcionário de cadastro e funcionário de
-      // estoque têm acesso total às lojas
-      if (
-        isAdminDesenvolvedorOuCadastro(req.usuario.role) ||
-        req.usuario.role === "FUNCIONARIO_ESTOQUE"
-      ) {
+      // Quem tem "todas as lojas" (ou acesso total) entra em qualquer loja
+      if (temAcao(req.usuario, "lojas.todas")) {
         return next();
       }
 

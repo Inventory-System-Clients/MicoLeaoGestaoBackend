@@ -1,4 +1,11 @@
 import { ACOES, ACOES_POR_CHAVE } from "./catalogo.js";
+import { perfilDaChave } from "./perfisCache.js";
+
+// Desde 07/12/2026 (cadastro de perfis) o acesso de todo perfil, menos
+// Admin/Desenvolvedor, é a lista de permissões do perfil (tabela `perfis`)
+// mais os ajustes do usuário. As listas abaixo (PERFIS_LEGADOS,
+// PADRAO_PERFIS_RESTRITOS, LIMITES_PADRAO) só servem para criar os perfis
+// de antes (services/perfisIniciais.js) e para os scripts de conferência.
 
 // Acesso total, sem lista
 export const PERFIS_ACESSO_TOTAL = ["ADMIN", "DESENVOLVEDOR"];
@@ -37,7 +44,7 @@ const ESTOQUE_MINHAS_LOJAS = ["estoque.minhasLojas"];
 export const PADRAO_PERFIS_RESTRITOS = {
   // Rotas: vê as que está e as que passam pelas lojas dela; faz as que está
   // Também cria as próprias rotas (precisa estar nela)
-  CONSULTOR_VENDAS: ["ponto.bater", "metas.minhas", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
+  CONSULTOR_VENDAS: ["ponto.bater", "metas.minhas", "visitas.registrar", "manutencao.aceitarNaLoja", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Faz as rotas dele: inicia, entrega nas paradas e finaliza devolvendo o veículo
   MOTORISTA: ["ponto.bater", "metas.minhas", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Mesmo trabalho do Consultor (ponto + movimentação nas lojas dele), sem metas
@@ -53,6 +60,7 @@ export const PADRAO_PERFIS_RESTRITOS = {
     "visitas.registrar",
     "lojas.todas",
     ...MANUTENCAO_BASICA,
+    "manutencao.aceitarNaLoja",
     ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES,
     "roteiros.ver",
     "roteiros.verTodos",
@@ -78,11 +86,20 @@ export const LIMITES_PADRAO = {
 };
 
 // Sempre liberado pra quem está logado: ver e editar o próprio perfil
-export const ROTAS_SEMPRE_LIBERADAS = ["GET /api/auth/perfil", "PUT /api/auth/perfil"];
+// e a lista de perfis (nome e cor, para as telas; as permissões só vão para quem gerencia perfis)
+export const ROTAS_SEMPRE_LIBERADAS = ["GET /api/auth/perfil", "PUT /api/auth/perfil", "GET /api/perfis"];
 
-export const ehPerfilAcessoTotal = (role) => PERFIS_ACESSO_TOTAL.includes(role);
-export const ehPerfilRestrito = (role) =>
-  Object.prototype.hasOwnProperty.call(PADRAO_PERFIS_RESTRITOS, role);
+// Admin e Desenvolvedor sempre; perfil do cadastro marcado como acesso total também
+export const ehPerfilAcessoTotal = (role) =>
+  PERFIS_ACESSO_TOTAL.includes(role) || Boolean(perfilDaChave(role)?.acessoTotal);
+// Mantido por compatibilidade: hoje todo perfil sem acesso total é "por lista"
+export const ehPerfilRestrito = (role) => !ehPerfilAcessoTotal(role);
+
+// Permissões padrão do perfil (cadastro de perfis)
+export const acoesDoPerfil = (role) => {
+  const lista = perfilDaChave(role)?.acoes;
+  return Array.isArray(lista) ? lista : [];
+};
 
 // "GET /api/lojas/:id" -> { metodo, regex, parametros }
 const compilarRota = (rota) => {
@@ -112,12 +129,12 @@ export const encontrarRota = (metodo, url) => {
   return candidatas.reduce((melhor, rota) => (rota.parametros < melhor.parametros ? rota : melhor));
 };
 
-const listaDeChaves = (valor) =>
+export const listaDeChaves = (valor) =>
   Array.isArray(valor) ? [...new Set(valor.filter((chave) => ACOES_POR_CHAVE.has(chave)))] : [];
 
 // Limites por ação: { "sangrias.ver": { dias: 3, somenteProprias: true } }.
 // Só ficam os limites que a ação declara no catálogo, com valor válido.
-const limparLimites = (limites) => {
+export const limparLimites = (limites) => {
   if (!limites || typeof limites !== "object") return {};
   const saida = {};
   for (const [chave, valores] of Object.entries(limites)) {
@@ -155,22 +172,23 @@ export const limitesDaAcao = (usuario, chave) => {
   if (ehPerfilAcessoTotal(usuario?.role)) return {};
   const doUsuario = lerAjustes(usuario).limites;
   if (Object.prototype.hasOwnProperty.call(doUsuario, chave)) return doUsuario[chave];
-  return LIMITES_PADRAO[chave] || {};
+  return perfilDaChave(usuario?.role)?.limites?.[chave] || {};
 };
 
-// Capacidades: ações sem rota própria (catálogo: `capacidade: true`),
-// conferidas dentro do controller. Admin e Desenvolvedor sempre podem.
-// Padrão: `perfisPadrao` (perfis antigos) ou PADRAO_PERFIS_RESTRITOS.
-export const temAcao = (usuario, chave) => {
-  const role = usuario?.role;
-  if (ehPerfilAcessoTotal(role)) return true;
-  const acao = ACOES_POR_CHAVE.get(chave);
-  if (!acao) return false;
+// O que o usuário pode: lista do perfil + dadas a mais − tiradas
+export const acoesDoUsuario = (usuario) => {
   const { adicionadas, removidas } = lerAjustes(usuario);
-  if (removidas.includes(chave)) return false;
-  if (adicionadas.includes(chave)) return true;
-  if (ehPerfilRestrito(role)) return PADRAO_PERFIS_RESTRITOS[role].includes(chave);
-  return (acao.perfisPadrao || []).includes(role);
+  return [...new Set([...acoesDoPerfil(usuario?.role), ...adicionadas])].filter(
+    (chave) => !removidas.includes(chave),
+  );
+};
+
+// Tem a ação? (rota ou capacidade conferida dentro do controller)
+// Admin e Desenvolvedor sempre podem.
+export const temAcao = (usuario, chave) => {
+  if (ehPerfilAcessoTotal(usuario?.role)) return true;
+  if (!ACOES_POR_CHAVE.has(chave)) return false;
+  return acoesDoUsuario(usuario).includes(chave);
 };
 
 // Valida e limpa ajustes antes de gravar. Lança erro com mensagem amigável.
@@ -180,45 +198,21 @@ export const normalizarAjustes = ({ adicionadas, removidas, limites } = {}) => {
     removidas: listaDeChaves(removidas),
     limites: limparLimites(limites),
   };
-  const proibidas = ajustes.adicionadas.filter((chave) => ACOES_POR_CHAVE.get(chave).somenteAdmin);
-  if (proibidas.length > 0) {
-    const erro = new Error(
-      `Estas ações são só de administrador e não podem ser dadas: ${proibidas
-        .map((chave) => ACOES_POR_CHAVE.get(chave).nome)
-        .join(", ")}`,
-    );
-    erro.status = 400;
-    throw erro;
-  }
   ajustes.removidas = ajustes.removidas.filter((chave) => !ajustes.adicionadas.includes(chave));
   return ajustes;
 };
 
 // Decisão para uma requisição:
-//   SEGUIR   -> sem opinião, valem as regras de perfil da rota (como antes)
-//   LIBERAR  -> liberada por ajuste/lista; as regras de perfil da rota não barram
-//   NEGAR    -> bloqueada
+//   SEGUIR   -> Admin/Dev (ou rota sempre liberada): valem as regras da rota
+//   LIBERAR  -> a ação da rota está na lista do usuário; regras de perfil
+//               da rota (autorizarRole, requireAdmin...) não barram
+//   NEGAR    -> bloqueada (fora da lista, ou rota fora do catálogo)
 export const decidirAcesso = (usuario, metodo, url) => {
-  const role = usuario?.role;
-  if (ehPerfilAcessoTotal(role)) return "SEGUIR";
-
+  if (ehPerfilAcessoTotal(usuario?.role)) return "SEGUIR";
   const rota = encontrarRota(metodo, url);
   if (rota?.sempre) return "SEGUIR";
-
-  const { adicionadas, removidas } = lerAjustes(usuario);
-
-  if (ehPerfilRestrito(role)) {
-    if (!rota) return "NEGAR";
-    const liberada =
-      (PADRAO_PERFIS_RESTRITOS[role].includes(rota.chave) || adicionadas.includes(rota.chave)) &&
-      !removidas.includes(rota.chave);
-    return liberada ? "LIBERAR" : "NEGAR";
-  }
-
-  if (!rota) return "SEGUIR";
-  if (removidas.includes(rota.chave)) return "NEGAR";
-  if (adicionadas.includes(rota.chave)) return "LIBERAR";
-  return "SEGUIR";
+  if (!rota) return "NEGAR";
+  return acoesDoUsuario(usuario).includes(rota.chave) ? "LIBERAR" : "NEGAR";
 };
 
 const telasDe = (chaves) => [
@@ -233,21 +227,15 @@ export const resumoDeAcessos = (usuario) => {
   if (ehPerfilAcessoTotal(role)) return { total: true };
 
   const { adicionadas, removidas } = lerAjustes(usuario);
-  const restrito = ehPerfilRestrito(role);
-  const liberadas = restrito
-    ? [...new Set([...PADRAO_PERFIS_RESTRITOS[role], ...adicionadas])].filter(
-        (chave) => !removidas.includes(chave),
-      )
-    : adicionadas;
+  const liberadas = acoesDoUsuario(usuario);
 
   return {
     total: false,
-    restrito,
+    // Todo perfil é "por lista": telas e botões seguem só `liberadas`
+    restrito: true,
     adicionadas,
     removidas,
-    // Perfis restritos: tudo o que podem (botões usam isso); perfis antigos
-    // seguem a regra de perfil da tela e só os ajustes acima mudam algo
-    liberadas: restrito ? liberadas : undefined,
+    liberadas,
     telasLiberadas: telasDe(liberadas),
     telasBloqueadas: telasDe(removidas).filter((tela) => !telasDe(liberadas).includes(tela)),
     // Nome de cada tela liberada (para a tela inicial de quem não vê o Dashboard)
@@ -271,7 +259,6 @@ export const calcularPadroes = (rotas) => {
   );
 
   for (const acao of ACOES) {
-    if (acao.somenteAdmin) continue;
     for (const role of PERFIS_LEGADOS) {
       const temAcesso = acao.rotas?.length
         ? acao.rotas.every((rota) => {

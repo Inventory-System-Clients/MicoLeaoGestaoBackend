@@ -3,10 +3,14 @@ import { Op } from "sequelize";
 import {
   ehPerfilAcessoTotal,
   normalizarAjustes,
+  acoesDoPerfil,
 } from "../permissoes/acessos.js";
 
-// Mesma lista do ENUM do model (fonte única)
-const ROLES_VALIDAS = Usuario.getAttributes().role.values;
+import { perfilDaChave, chavesDePerfis } from "../permissoes/perfisCache.js";
+
+// Perfis válidos: os do cadastro de perfis (tabela `perfis`)
+const perfilValido = (role) => Boolean(perfilDaChave(role));
+const mensagemPerfilInvalido = () => `Perfil inválido. Use um destes: ${chavesDePerfis().join(", ")}`;
 
 const permissoesPadraoFuncionario = {
   visualizar: true,
@@ -14,19 +18,30 @@ const permissoesPadraoFuncionario = {
   registrarMovimentacao: true,
 };
 
+// Lojas ligadas ao usuário: perfil com "todas as lojas" fica ligado a todas
+// (como era o Chefe de Expedição); acesso total não precisa; os outros
+// ficam com as lojas escolhidas no cadastro.
 const obterLojasPermitidasPorRole = async (role, lojasPermitidas = []) => {
-  if (role === "FUNCIONARIO_ESTOQUE") {
+  if (ehPerfilAcessoTotal(role)) return [];
+  if (acoesDoPerfil(role).includes("lojas.todas")) {
     const lojas = await Loja.findAll({ attributes: ["id"] });
     return lojas.map((loja) => loja.id);
   }
+  return Array.isArray(lojasPermitidas) ? lojasPermitidas : [];
+};
 
-  // Consultor de Vendas e Abastecedor também trabalham só nas lojas
-  // escolhidas no cadastro
-  if (["FUNCIONARIO", "CONSULTOR_VENDAS", "ABASTECEDOR"].includes(role)) {
-    return lojasPermitidas;
+// Só admin mexe em admin (decisão de 07/12/2026): quem não tem acesso total
+// não edita/exclui Admin/Desenvolvedor, não dá esses perfis a ninguém e não
+// muda o próprio perfil nem os próprios acessos. Devolve a mensagem de erro
+// ou null.
+const barrarSeMexeEmAdmin = (quem, alvo, perfilNovo) => {
+  if (ehPerfilAcessoTotal(quem?.role)) return null;
+  if (alvo && ehPerfilAcessoTotal(alvo.role)) return "Só um administrador pode mexer em administrador ou desenvolvedor.";
+  if (perfilNovo && ehPerfilAcessoTotal(perfilNovo)) return "Só um administrador pode dar o perfil de administrador ou desenvolvedor.";
+  if (alvo && String(alvo.id) === String(quem.id) && perfilNovo && perfilNovo !== alvo.role) {
+    return "Você não pode mudar o seu próprio perfil.";
   }
-
-  return [];
+  return null;
 };
 
 const salvarPermissoesLojas = async (usuarioId, lojaIds) => {
@@ -177,12 +192,11 @@ export const criarUsuario = async (req, res) => {
     }
 
     // Validar role
-    const roleValida = ROLES_VALIDAS.includes(role);
-    if (!roleValida) {
-      return res.status(400).json({
-        error: `Role invalida. Use ${ROLES_VALIDAS.join(", ")}`,
-      });
+    if (!perfilValido(role)) {
+      return res.status(400).json({ error: mensagemPerfilInvalido() });
     }
+    const barrado = barrarSeMexeEmAdmin(req.usuario, null, role);
+    if (barrado) return res.status(403).json({ error: barrado });
 
     // Criar usuário
     const usuario = await Usuario.create({
@@ -248,11 +262,11 @@ export const atualizarUsuario = async (req, res) => {
     }
 
     // Validar role se fornecida
-    if (role && !ROLES_VALIDAS.includes(role)) {
-      return res.status(400).json({
-        error: `Role invalida. Use ${ROLES_VALIDAS.join(", ")}`,
-      });
+    if (role && !perfilValido(role)) {
+      return res.status(400).json({ error: mensagemPerfilInvalido() });
     }
+    const barrado = barrarSeMexeEmAdmin(req.usuario, usuario, role);
+    if (barrado) return res.status(403).json({ error: barrado });
 
     // Atualizar dados básicos
     await usuario.update({
@@ -269,7 +283,7 @@ export const atualizarUsuario = async (req, res) => {
     const roleFinal = role || usuario.role;
 
     // Se mudou para FUNCIONARIO_ESTOQUE ou atualizou lojas permitidas
-    if (roleFinal === "FUNCIONARIO_ESTOQUE" || lojasPermitidas !== undefined) {
+    if (acoesDoPerfil(roleFinal).includes("lojas.todas") || lojasPermitidas !== undefined) {
       // Remover permissões antigas
       await UsuarioLoja.destroy({ where: { usuarioId: usuario.id } });
 
@@ -318,6 +332,8 @@ export const deletarUsuario = async (req, res) => {
         .status(400)
         .json({ error: "Você não pode deletar sua própria conta" });
     }
+    const barrado = barrarSeMexeEmAdmin(req.usuario, usuario);
+    if (barrado) return res.status(403).json({ error: barrado });
 
     // Segunda tentativa: usuário já estava inativo -> exclusão definitiva
     if (!usuario.ativo) {
@@ -354,6 +370,9 @@ export const reativarUsuario = async (req, res) => {
       return res.status(404).json({ error: "Usuário não encontrado" });
     }
 
+    const barrado = barrarSeMexeEmAdmin(req.usuario, usuario);
+    if (barrado) return res.status(403).json({ error: barrado });
+
     await usuario.update({ ativo: true });
 
     res.json({ message: "Usuário reativado com sucesso", usuario });
@@ -375,6 +394,9 @@ export const atualizarAcessosUsuario = async (req, res) => {
       return res.status(400).json({
         error: "Administrador e Desenvolvedor já têm acesso total.",
       });
+    }
+    if (!ehPerfilAcessoTotal(req.usuario.role) && String(usuario.id) === String(req.usuario.id)) {
+      return res.status(403).json({ error: "Você não pode mudar os seus próprios acessos." });
     }
 
     const ajustes = normalizarAjustes(req.body || {});

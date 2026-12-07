@@ -70,6 +70,7 @@ import ComissaoMeta from "./ComissaoMeta.js";
 import LancamentoMeta from "./LancamentoMeta.js";
 import Tarefa from "./Tarefa.js";
 import TarefaRepeticao from "./TarefaRepeticao.js";
+import Perfil from "./Perfil.js";
 import PeriodoCalendario from "./PeriodoCalendario.js";
 import Shopping from "./Shopping.js";
 import Documento from "./Documento.js";
@@ -875,4 +876,5 @@ export {
   Tarefa,
   TarefaRepeticao,
   PeriodoCalendario,
+  Perfil,
 };

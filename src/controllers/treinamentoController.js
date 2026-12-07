@@ -1,7 +1,11 @@
+import { temAcao } from "../permissoes/acessos.js";
 import { Op } from "sequelize";
 import { TreinamentoFeedback, TreinamentoVideo, Usuario } from "../models/index.js";
 
-const tiposUsuarioValidos = ["TODOS", "ADMIN", "FUNCIONARIO"];
+import { perfilDaChave } from "../permissoes/perfisCache.js";
+
+// Vídeo para todos ou para um perfil do cadastro de perfis
+const tipoUsuarioValido = (tipo) => tipo === "TODOS" || Boolean(perfilDaChave(tipo));
 
 const normalizarVideo = (body) => {
   const titulo = String(body.titulo || "").trim();
@@ -13,7 +17,7 @@ const normalizarVideo = (body) => {
 
   if (!titulo) throw new Error("Titulo e obrigatorio");
   if (!link) throw new Error("Link e obrigatorio");
-  if (!tiposUsuarioValidos.includes(tipoUsuario)) {
+  if (!tipoUsuarioValido(tipoUsuario)) {
     throw new Error("Tipo de usuario invalido");
   }
 
@@ -23,7 +27,7 @@ const normalizarVideo = (body) => {
 export const listarVideosTreinamento = async (req, res) => {
   try {
     const where =
-      ["ADMIN", "DESENVOLVEDOR", "FUNCIONARIO_CADASTRO"].includes(req.usuario.role)
+      temAcao(req.usuario, "treinamentos.verTodos")
         ? {}
         : {
             ativo: true,

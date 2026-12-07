@@ -13,7 +13,7 @@ import {
   sincronizarTarefasAutomaticas,
 } from "./tarefaController.js";
 import { ACOES_TAREFA, erroTarefa, hojeBrasilia, podeUsarRota } from "../services/tarefaAcoes.js";
-import { temAcao } from "../permissoes/acessos.js";
+import { temAcao, ehPerfilAcessoTotal, acoesDoPerfil } from "../permissoes/acessos.js";
 import {
   gerarTarefasDaRepeticao,
   limparTarefasFuturas,
@@ -31,8 +31,9 @@ import { carroNaAgenda, retirarCarro, devolverCarro } from "../services/agendaCa
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d$/;
-// Perfis que aparecem na escolha de pessoa da agenda (quem trabalha na rua)
-const PERFIS_DA_AGENDA = ["MOTORISTA", "CONSULTOR_VENDAS", "GERENTE_VENDAS", "ABASTECEDOR"];
+// Na escolha de pessoa da agenda, quem trabalha na rua (faz visitas na
+// agenda e não é de acesso total) vem primeiro
+const trabalhaNaRua = (role) => !ehPerfilAcessoTotal(role) && acoesDoPerfil(role).includes("roteiros.executar");
 const MAX_DIAS = 62;
 
 const responder = (res, error, padrao) => {
@@ -115,7 +116,7 @@ export const verAgenda = async (req, res) => {
       // Na escolha de pessoa, quem trabalha na rua vem primeiro
       pessoas: pessoas
         .map((p) => p.toJSON())
-        .sort((a, b) => Number(PERFIS_DA_AGENDA.includes(b.role)) - Number(PERFIS_DA_AGENDA.includes(a.role))),
+        .sort((a, b) => Number(trabalhaNaRua(b.role)) - Number(trabalhaNaRua(a.role))),
       carro,
       // Só a própria pessoa retira/devolve (o carro fica no nome dela)
       podeUsarCarro: alvo === String(usuario.id),

@@ -19,7 +19,8 @@ import {
 import { sincronizarTarefaDaManutencao } from "../services/agendaSincronizar.js";
 import { randomUUID } from "node:crypto";
 import { normalizarStatusOperacao } from "./maquinaController.js";
-import { temAcao, ehPerfilAcessoTotal, lerAjustes } from "../permissoes/acessos.js";
+import { temAcao, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
+import { perfilDaChave, chavesDePerfis } from "../permissoes/perfisCache.js";
 
 // Máquina fica "em manutenção" enquanto tiver alguma nesses status
 const STATUS_ABERTOS = ["PENDENTE", "ACEITA", "AGUARDANDO"];
@@ -630,25 +631,12 @@ export const criarManutencao = async (req, res) => {
 
 // ---------- Fluxo: setor/pessoa, aceitar, aguardando, serviço, finalizar ----------
 
-const NOMES_PERFIS = {
-  FUNCIONARIO: "Funcionário",
-  FUNCIONARIO_ESTOQUE: "Chefe de Expedição",
-  FUNCIONARIO_CADASTRO: "Funcionário de Cadastro",
-  CONSULTOR_VENDAS: "Consultor de Vendas",
-  MOTORISTA: "Motorista",
-  ABASTECEDOR: "Abastecedor",
-  FINANCEIRO: "Financeiro",
-  GERENTE_VENDAS: "Gerente de Vendas",
-};
+// Nome do perfil (cadastro de perfis) para mostrar o setor
+const nomeDoPerfil = (chave) => perfilDaChave(chave)?.nome || chave;
 
 // Quem autoriza solicitação de manutenção: Admin e Funcionário de Cadastro
 // (ou quem ganhar a ação manutencao.autorizar nos acessos)
-const podeAutorizar = (usuario) => {
-  if (ehPerfilAcessoTotal(usuario?.role)) return true;
-  const { adicionadas, removidas } = lerAjustes(usuario);
-  if (removidas.includes("manutencao.autorizar")) return false;
-  return usuario?.role === "FUNCIONARIO_CADASTRO" || adicionadas.includes("manutencao.autorizar");
-};
+const podeAutorizar = (usuario) => temAcao(usuario, "manutencao.autorizar");
 
 const dataBr = (data) => (data ? String(data).slice(0, 10).split("-").reverse().join("/") : "");
 const somarDias = (data, dias) => {
@@ -692,11 +680,11 @@ const validarDestino = async ({ setor, destinatarioId, destinatariosIds, transac
       rotulo: ordenadas.map((p) => p.nome).join(", "),
     };
   }
-  const perfis = Usuario.getAttributes().role.values.filter((p) => !PERFIS_FORA_DO_SETOR.includes(p));
+  const perfis = chavesDePerfis().filter((p) => !PERFIS_FORA_DO_SETOR.includes(p) && !perfilDaChave(p)?.acessoTotal);
   if (!setor || !perfis.includes(setor)) {
     return { erro: "Escolha para qual setor ou pessoa vai a manutenção." };
   }
-  return { setor, destinatarioId: null, destinatariosIds: [], rotulo: `o setor ${NOMES_PERFIS[setor] || setor}` };
+  return { setor, destinatarioId: null, destinatariosIds: [], rotulo: `o setor ${nomeDoPerfil(setor)}` };
 };
 
 // Setores (perfis com gente ativa) e pessoas, para escolher o destino
@@ -709,7 +697,7 @@ export const listarDestinosManutencao = async (req, res) => {
     });
     const setores = [...new Set(pessoas.map((p) => p.role))].map((valor) => ({
       valor,
-      nome: NOMES_PERFIS[valor] || valor,
+      nome: nomeDoPerfil(valor),
       pessoas: pessoas.filter((p) => p.role === valor).length,
     }));
     // Onde está o problema: qualquer um abre, então vai a lista de lojas e
@@ -763,8 +751,6 @@ const lojasDoUsuario = async (usuario) => {
   return vinculos.map((v) => v.lojaId);
 };
 
-// Consultor e Gestor de vendas aceitam as manutenções das lojas deles
-const PERFIS_ACEITAM_NA_LOJA = ["CONSULTOR_VENDAS", "GERENTE_VENDAS"];
 const STATUS_EM_ANDAMENTO = ["SOLICITADA", "PENDENTE", "ACEITA", "AGUARDANDO"];
 
 const ehChefeDoSetor = (manutencao, usuario) =>
@@ -781,7 +767,7 @@ const acoesDaManutencao = (manutencao, usuario, lojas) => {
   const emAndamento = STATUS_EM_ANDAMENTO.includes(manutencao.status);
   const podeAceitar =
     manutencao.status === "PENDENTE" &&
-    (paraMim || chefe || gestao || (PERFIS_ACEITAM_NA_LOJA.includes(usuario.role) && naMinhaLoja));
+    (paraMim || chefe || gestao || (temAcao(usuario, "manutencao.aceitarNaLoja") && naMinhaLoja));
   return {
     podeAceitar,
     podeDesignar: ["PENDENTE", "AGUARDANDO"].includes(manutencao.status) && chefe,

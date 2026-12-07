@@ -363,20 +363,25 @@ const startServer = async () => {
       }
     }
 
-    await sequelize.query(`
-      ALTER TYPE "enum_usuarios_role" ADD VALUE IF NOT EXISTS 'DESENVOLVEDOR';
-    `);
-    await sequelize.query(`
-      ALTER TYPE "enum_usuarios_role" ADD VALUE IF NOT EXISTS 'FUNCIONARIO_ESTOQUE';
-    `);
-    await sequelize.query(`
-      ALTER TYPE "enum_usuarios_role" ADD VALUE IF NOT EXISTS 'FUNCIONARIO_CADASTRO';
-    `);
-    // Perfis novos: começam sem acesso (ver permissoes/acessos.js)
-    for (const perfil of ["CONSULTOR_VENDAS", "MOTORISTA", "ABASTECEDOR", "FINANCEIRO", "GERENTE_VENDAS"]) {
-      await sequelize.query(
-        `ALTER TYPE "enum_usuarios_role" ADD VALUE IF NOT EXISTS '${perfil}';`,
-      );
+    // Até 07/12/2026 usuarios.role era um ENUM; virou texto (cadastro de
+    // perfis, mais abaixo). Estes ajustes antigos do ENUM só rodam enquanto
+    // ele existir (banco ainda não convertido).
+    const [[{ existe: enumRoleExiste }]] = await sequelize.query(
+      `SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_usuarios_role') AS existe`,
+    );
+    if (enumRoleExiste) {
+      for (const perfil of [
+        "DESENVOLVEDOR",
+        "FUNCIONARIO_ESTOQUE",
+        "FUNCIONARIO_CADASTRO",
+        "CONSULTOR_VENDAS",
+        "MOTORISTA",
+        "ABASTECEDOR",
+        "FINANCEIRO",
+        "GERENTE_VENDAS",
+      ]) {
+        await sequelize.query(`ALTER TYPE "enum_usuarios_role" ADD VALUE IF NOT EXISTS '${perfil}';`);
+      }
     }
 
     {
@@ -544,6 +549,50 @@ const startServer = async () => {
           "✅ Perfil Entregador removido: enum atualizado!",
         );
       }
+    }
+
+    {
+      // Cadastro de perfis (07/12/2026): usuarios.role deixa de ser ENUM e vira
+      // texto com a chave do perfil (tabela `perfis`), para aceitar perfis
+      // novos. Os valores não mudam. Idempotente: só converte enquanto a
+      // coluna ainda for do tipo ENUM.
+      const [[colunaRole]] = await sequelize.query(`
+        SELECT data_type, udt_name FROM information_schema.columns
+        WHERE table_name = 'usuarios' AND column_name = 'role'
+      `);
+      if (colunaRole?.udt_name === "enum_usuarios_role") {
+        await sequelize.transaction(async (transaction) => {
+          await sequelize.query(
+            `ALTER TABLE usuarios ALTER COLUMN role DROP DEFAULT;
+             ALTER TABLE usuarios ALTER COLUMN role TYPE VARCHAR(40) USING role::text;
+             ALTER TABLE usuarios ALTER COLUMN role SET DEFAULT 'FUNCIONARIO';
+             DROP TYPE IF EXISTS "enum_usuarios_role";`,
+            { transaction },
+          );
+        });
+        console.log("✅ Perfil do usuário (usuarios.role) convertido de ENUM para texto!");
+      }
+      // Perfis: coluna nova das "permissões novas" já aplicadas
+      const colunasPerfis = await queryInterface.describeTable("perfis");
+      if (!colunasPerfis.novidades_aplicadas) {
+        const { DataTypes } = await import("sequelize");
+        await queryInterface.addColumn("perfis", "novidades_aplicadas", {
+          type: DataTypes.JSONB,
+          allowNull: false,
+          defaultValue: [],
+        });
+      }
+      // Vídeo de treinamento pode ser de qualquer perfil (chave até 40 letras)
+      const colunasVideos = await queryInterface.describeTable("treinamento_videos").catch(() => null);
+      if (colunasVideos?.tipo_usuario && /\(30\)/.test(colunasVideos.tipo_usuario.type)) {
+        await sequelize.query('ALTER TABLE "treinamento_videos" ALTER COLUMN "tipo_usuario" TYPE VARCHAR(40)');
+      }
+      // Cria os perfis de antes no cadastro (mesmos acessos) e carrega na memória
+      const { semearPerfis } = await import("./services/perfisIniciais.js");
+      await semearPerfis();
+      // Mudança feita por outra instância do servidor chega em até 1 minuto
+      const { recarregarPerfis } = await import("./permissoes/perfisCache.js");
+      setInterval(() => recarregarPerfis().catch((e) => console.error("[perfis] recarregar:", e.message)), 60000).unref();
     }
 
     {
