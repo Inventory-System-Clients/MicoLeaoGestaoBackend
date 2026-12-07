@@ -19,8 +19,8 @@ const MANUTENCAO_BASICA = [
   "manutencao.registrarPecaQuebrada",
 ];
 
-// Rotas: vê e faz as dele, e cria/edita as próprias (precisa estar na rota)
-const ROTAS_PROPRIAS = ["roteiros.ver", "roteiros.executar", "roteiros.criar", "roteiros.editar", "roteiros.editarItens"];
+// Agenda do dia (página de Rotas): vê a sua, adiciona as suas tarefas e faz as visitas
+const ROTAS_PROPRIAS = ["roteiros.ver", "roteiros.executar"];
 
 // Todo mundo vê e trabalha nas próprias tarefas (Análise > Tarefas)
 const TAREFAS = ["tarefas.minhas"];
@@ -56,11 +56,7 @@ export const PADRAO_PERFIS_RESTRITOS = {
     ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES,
     "roteiros.ver",
     "roteiros.verTodos",
-    "roteiros.executar", // quando está na rota: inicia, entrega e finaliza
-    "roteiros.criar",
-    "roteiros.editar",
-    "roteiros.excluir",
-    "roteiros.editarItens",
+    "roteiros.executar", // faz as visitas da agenda dela
     "envios.ver",
     "metas.gerenciar",
     "metas.minhas",

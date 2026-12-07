@@ -69,6 +69,7 @@ import MetaLoja from "./MetaLoja.js";
 import ComissaoMeta from "./ComissaoMeta.js";
 import LancamentoMeta from "./LancamentoMeta.js";
 import Tarefa from "./Tarefa.js";
+import TarefaRepeticao from "./TarefaRepeticao.js";
 import PeriodoCalendario from "./PeriodoCalendario.js";
 import Shopping from "./Shopping.js";
 import Documento from "./Documento.js";
@@ -554,6 +555,10 @@ Tarefa.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
 Tarefa.belongsTo(Usuario, { foreignKey: "responsavelId", as: "responsavel" });
 Tarefa.belongsTo(Usuario, { foreignKey: "feitaPorId", as: "feitaPor" });
 Tarefa.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
+Tarefa.belongsTo(TarefaRepeticao, { foreignKey: "repeticaoId", as: "repeticao", constraints: false });
+TarefaRepeticao.hasMany(Tarefa, { foreignKey: "repeticaoId", as: "tarefas", constraints: false });
+TarefaRepeticao.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
+TarefaRepeticao.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
 PeriodoCalendario.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
 PedidoPelucia.belongsTo(Usuario, {
   foreignKey: "criadoPorId",
@@ -638,6 +643,8 @@ Roteiro.hasMany(Envio, { foreignKey: "roteiroId", as: "envios" });
 Roteiro.belongsToMany(Usuario, { through: RoteiroUsuario, foreignKey: "roteiroId", otherKey: "usuarioId", as: "pessoas" });
 Roteiro.hasMany(RoteiroUsuario, { foreignKey: "roteiroId", as: "vinculosPessoas" });
 Envio.belongsTo(Roteiro, { foreignKey: "roteiroId", as: "roteiro" });
+Envio.belongsTo(Tarefa, { foreignKey: "tarefaId", as: "visita", constraints: false });
+Tarefa.hasMany(Envio, { foreignKey: "tarefaId", as: "envios", constraints: false });
 Roteiro.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
 Envio.belongsTo(Usuario, {
   foreignKey: "despachadoPorId",
@@ -866,5 +873,6 @@ export {
   ComissaoMeta,
   LancamentoMeta,
   Tarefa,
+  TarefaRepeticao,
   PeriodoCalendario,
 };

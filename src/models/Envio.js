@@ -32,6 +32,12 @@ const Envio = sequelize.define(
       allowNull: true,
       references: { model: "roteiros", key: "id" },
     },
+    // Agenda do dia (desde 07/12/2026): a visita (Tarefa VISITAR_LOJA) de
+    // quem leva o envio. Substitui a rota.
+    tarefaId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
     transportadorId: {
       type: DataTypes.UUID,
       allowNull: true,

@@ -16,6 +16,7 @@ import {
   Usuario,
   UsuarioLoja,
 } from "../models/index.js";
+import { sincronizarTarefaDaManutencao } from "../services/agendaSincronizar.js";
 import { randomUUID } from "node:crypto";
 import { normalizarStatusOperacao } from "./maquinaController.js";
 import { temAcao, ehPerfilAcessoTotal, lerAjustes } from "../permissoes/acessos.js";
@@ -600,6 +601,8 @@ export const criarManutencao = async (req, res) => {
     }
 
     await sincronizarStatusMaquina(manutencao.maquinaId, transaction);
+    // Agenda do dia: vira tarefa de quem vai fazer
+    await sincronizarTarefaDaManutencao(manutencao, { transaction });
     const { recorrente, motivos } = await avaliarRecorrencia(
       manutencao.maquinaId,
       manutencao.tipoProblema,
@@ -907,6 +910,8 @@ const executarAcao = (nomeAcao, regra) => async (req, res) => {
     for (const maquinaId of new Set([...maquinasAntes, ...maquinasDaManutencao(manutencao)])) {
       await sincronizarStatusMaquina(maquinaId, transaction);
     }
+    // Agenda do dia: a tarefa acompanha (aceitou, mudou o prazo, concluiu...)
+    await sincronizarTarefaDaManutencao(manutencao, { transaction });
     await transaction.commit();
     res.locals.entityId = manutencao.id;
     return responderComManutencao(res, manutencao.id, req.usuario);
@@ -1277,6 +1282,7 @@ export const atualizarStatusManutencao = async (req, res) => {
 
     await manutencao.update(dadosAtualizacao, { transaction });
     await sincronizarStatusMaquina(manutencao.maquinaId, transaction);
+    await sincronizarTarefaDaManutencao(manutencao, { transaction });
 
     await transaction.commit();
 

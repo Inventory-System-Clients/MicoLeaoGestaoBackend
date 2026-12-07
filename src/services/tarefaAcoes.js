@@ -14,6 +14,7 @@ import {
   Loja,
   ContaPagar,
   ExtintorLoja,
+  Malote,
 } from "../models/index.js";
 import { executarTransferenciaMaquina } from "../controllers/maquinaController.js";
 import { decidirAcesso, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
@@ -80,6 +81,33 @@ export const ACOES_TAREFA = {
     },
     async executar() {
       return null;
+    },
+  },
+
+  // Visita à loja (era a parada da rota). A movimentação feita na loja marca
+  // a chegada; "Feito" conclui (e conta a chegada, se não tiver).
+  VISITAR_LOJA: {
+    nome: "Visitar loja",
+    async preparar({ lojaId }) {
+      const loja = lojaId ? await Loja.findByPk(lojaId, { attributes: ["id", "nome", "ativo"] }) : null;
+      if (!loja || loja.ativo === false) throw erroTarefa(400, "Escolha a loja da visita.");
+      return { dados: { lojaId: loja.id }, lojaId: loja.id, titulo: `Visitar ${loja.nome}` };
+    },
+    async executar(tarefa, { executor } = {}) {
+      const visita = { ...(tarefa.visita || {}) };
+      const agora = new Date();
+      // Feito sem ter marcado "cheguei": conta a chegada agora (e sai da
+      // loja em que a pessoa estava). Como era a parada da rota.
+      if (!visita.chegadaEm) {
+        const { fecharVisitaAberta } = await import("./agendaVisitas.js");
+        await fecharVisitaAberta(executor?.id || tarefa.responsavelId, agora, { excetoId: tarefa.id });
+        visita.chegadaEm = agora.toISOString();
+        visita.chegadaOrigem = "ENTREGA";
+      }
+      // A saída fica para o "Saí" ou para a chegada na próxima loja
+      await tarefa.update({ visita });
+      const loja = await Loja.findByPk(tarefa.lojaId, { attributes: ["nome"] });
+      return { mensagem: `Visita em ${loja?.nome || "loja"} concluída.` };
     },
   },
 
@@ -265,8 +293,88 @@ export const ACOES_TAREFA = {
   },
 };
 
+// --- Tarefas que o sistema cria a partir de outra tela (agenda do dia) ---
+// `interno`: ninguém cria à mão; nascem e mudam junto com a origem
+// (services/agendaSincronizar.js).
+const carregarMaloteTravado = async (tarefa, transaction) => {
+  const malote = await Malote.findByPk(tarefa.dados?.maloteId, {
+    ...(transaction ? { transaction, lock: transaction.LOCK.UPDATE } : {}),
+  });
+  if (!malote) throw erroTarefa(400, "Esse malote não existe mais.");
+  return malote;
+};
+
+const lerValorDinheiro = (valor) => {
+  const texto = String(valor ?? "").trim();
+  const numero = Number(texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto);
+  if (texto === "" || !Number.isFinite(numero) || numero < 0) throw erroTarefa(400, "Informe o valor contado.");
+  return Number(numero.toFixed(2));
+};
+
+Object.assign(ACOES_TAREFA, {
+  MALOTE_RECOLHER: {
+    nome: "Recolher malote",
+    interno: true,
+    async preparar() {
+      throw erroTarefa(400, "Malote se cadastra na tela de Malotes.");
+    },
+    async executar(tarefa, { executor }) {
+      const malote = await carregarMaloteTravado(tarefa);
+      if (malote.status !== "AGUARDANDO_RECOLHIMENTO") throw erroTarefa(409, "Esse malote já foi recolhido.");
+      await malote.update({ status: "RECOLHIDO", recolhidoEm: new Date(), recolhidoPorId: executor.id });
+      return { mensagem: `Malote ${malote.numeroLacre} recolhido.` };
+    },
+  },
+  MALOTE_CONTAR: {
+    nome: "Contar malote",
+    interno: true,
+    pedeNoFeito: { campo: "valorContado", rotulo: "Valor contado", tipo: "dinheiro" },
+    async preparar() {
+      throw erroTarefa(400, "Malote se cadastra na tela de Malotes.");
+    },
+    async executar(tarefa, { executor, corpo }) {
+      const malote = await carregarMaloteTravado(tarefa);
+      if (malote.status === "AGUARDANDO_RECOLHIMENTO") throw erroTarefa(409, "Marque o malote como recolhido antes de contar.");
+      if (malote.status !== "RECOLHIDO") throw erroTarefa(409, "Esse malote já foi contado.");
+      const valor = lerValorDinheiro(corpo?.valorContado);
+      await malote.update({
+        status: "CONTADO",
+        valorContado: valor,
+        observacaoContagem: String(corpo?.observacao || "").trim() || null,
+        contadoEm: new Date(),
+        contadoPorId: executor.id,
+      });
+      return { mensagem: `Malote ${malote.numeroLacre} contado: ${reais(valor)}.`, valorContado: valor };
+    },
+  },
+  // Manutenção e projeto: aceitar/concluir continuam nas telas deles (têm
+  // peças, gasto, máquinas...). Na agenda: ver, mudar o dia e abrir a tela.
+  MANUTENCAO: {
+    nome: "Manutenção",
+    interno: true,
+    async preparar() {
+      throw erroTarefa(400, "Manutenção se abre na tela de Manutenção.");
+    },
+    async executar() {
+      throw erroTarefa(400, "Conclua pela tela de Manutenção.");
+    },
+  },
+  PROJETO_LOJA: {
+    nome: "Abertura de loja (projeto)",
+    interno: true,
+    async preparar() {
+      throw erroTarefa(400, "Projeto se cadastra na tela de Projetos.");
+    },
+    async executar() {
+      throw erroTarefa(400, "Conclua pela tela do projeto.");
+    },
+  },
+});
+
 export const TIPOS_TAREFA = Object.keys(ACOES_TAREFA);
+// Os que alguém pode criar à mão
+export const TIPOS_CRIAVEIS = TIPOS_TAREFA.filter((tipo) => !ACOES_TAREFA[tipo].interno);
 
 // Tipos que o usuário pode agendar (LIVRE: todos)
 export const tiposPermitidos = (usuario) =>
-  TIPOS_TAREFA.filter((tipo) => !ACOES_TAREFA[tipo].rota || podeUsarRota(usuario, ACOES_TAREFA[tipo].rota));
+  TIPOS_CRIAVEIS.filter((tipo) => !ACOES_TAREFA[tipo].rota || podeUsarRota(usuario, ACOES_TAREFA[tipo].rota));

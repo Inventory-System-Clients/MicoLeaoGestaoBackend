@@ -2,10 +2,14 @@ import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
 import { Malote, Loja, Usuario } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
+import { sincronizarTarefasDoMalote } from "../services/agendaSincronizar.js";
 
 // Malotes de dinheiro (Financeiro > Malotes). Ver models/Malote.js.
 // Quem gerencia (malotes.gerenciar): cadastra, edita, exclui, desfaz e vê todos.
 // Quem foi escolhido pra recolher/contar: vê os seus e marca recolhido/contado.
+// Agenda do dia: cada malote tem a tarefa "Recolher" e a "Contar" na agenda
+// das pessoas (services/agendaSincronizar.js). Toda mudança aqui acerta as
+// tarefas na mesma transação; mover a tarefa na agenda muda a data aqui.
 
 const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status });
 const responderErro = (res, e, contexto) => {
@@ -171,8 +175,8 @@ export const criar = async (req, res) => {
     if (!loja) throw erro(400, "Escolha a loja do malote.");
     await garantirLacresLivres(lacres);
 
-    const criados = await sequelize.transaction((transaction) =>
-      Malote.bulkCreate(
+    const criados = await sequelize.transaction(async (transaction) => {
+      const novos = await Malote.bulkCreate(
         lacres.map((numeroLacre) => ({
           numeroLacre,
           lojaId: loja.id,
@@ -183,9 +187,11 @@ export const criar = async (req, res) => {
           observacao: req.body.observacao?.trim() || null,
           criadoPorId: req.usuario.id,
         })),
-        { transaction },
-      ),
-    );
+        { transaction, returning: true },
+      );
+      for (const malote of novos) await sincronizarTarefasDoMalote(malote, { transaction });
+      return novos;
+    });
 
     const malotes = await Malote.findAll({ where: { id: criados.map((m) => m.id) }, include: incluirLoja });
     const nomes = await nomesDasPessoas(malotes);
@@ -218,17 +224,23 @@ export const editar = async (req, res) => {
     }
     await garantirLacresLivres([numeroLacre], malote.id);
 
-    await malote.update({
-      numeroLacre,
-      lojaId,
-      dataRecolhimento,
-      dataContagem,
-      recolhimentoIds,
-      contagemIds,
-      observacao: req.body.observacao !== undefined ? req.body.observacao?.trim() || null : malote.observacao,
-      ...(malote.status === "CONTADO" && req.body.valorContado !== undefined
-        ? { valorContado: lerValor(req.body.valorContado) }
-        : {}),
+    await sequelize.transaction(async (transaction) => {
+      await malote.update(
+        {
+          numeroLacre,
+          lojaId,
+          dataRecolhimento,
+          dataContagem,
+          recolhimentoIds,
+          contagemIds,
+          observacao: req.body.observacao !== undefined ? req.body.observacao?.trim() || null : malote.observacao,
+          ...(malote.status === "CONTADO" && req.body.valorContado !== undefined
+            ? { valorContado: lerValor(req.body.valorContado) }
+            : {}),
+        },
+        { transaction },
+      );
+      await sincronizarTarefasDoMalote(malote, { transaction });
     });
     await responderMalote(res, malote, req.usuario);
   } catch (e) {
@@ -244,7 +256,10 @@ export const excluir = async (req, res) => {
   try {
     const malote = await carregar(req.params.id);
     if (malote.status === "NO_REGISTRO") throw erro(400, "Malote já usado no registro de dinheiro não pode ser excluído.");
-    await malote.destroy();
+    await sequelize.transaction(async (transaction) => {
+      await malote.destroy({ transaction });
+      await sincronizarTarefasDoMalote(malote.id, { transaction, excluido: true });
+    });
     res.json({ ok: true });
   } catch (e) {
     responderErro(res, e, "excluir malote");
@@ -259,7 +274,10 @@ export const recolher = async (req, res) => {
     if (!ehGestor(req.usuario) && !contem(malote.recolhimentoIds, req.usuario.id)) {
       throw erro(403, "Você não está no recolhimento deste malote.");
     }
-    await malote.update({ status: "RECOLHIDO", recolhidoEm: new Date(), recolhidoPorId: req.usuario.id });
+    await sequelize.transaction(async (transaction) => {
+      await malote.update({ status: "RECOLHIDO", recolhidoEm: new Date(), recolhidoPorId: req.usuario.id }, { transaction });
+      await sincronizarTarefasDoMalote(malote, { transaction });
+    });
     await responderMalote(res, malote, req.usuario);
   } catch (e) {
     responderErro(res, e, "marcar malote como recolhido");
@@ -282,12 +300,19 @@ export const contar = async (req, res) => {
     if (!ehGestor(req.usuario) && !contem(malote.contagemIds, req.usuario.id)) {
       throw erro(403, "Você não está na contagem deste malote.");
     }
-    await malote.update({
-      status: "CONTADO",
-      valorContado: lerValor(req.body.valorContado),
-      observacaoContagem: req.body.observacao?.trim() || null,
-      contadoEm: new Date(),
-      contadoPorId: req.usuario.id,
+    const valorContado = lerValor(req.body.valorContado);
+    await sequelize.transaction(async (transaction) => {
+      await malote.update(
+        {
+          status: "CONTADO",
+          valorContado,
+          observacaoContagem: req.body.observacao?.trim() || null,
+          contadoEm: new Date(),
+          contadoPorId: req.usuario.id,
+        },
+        { transaction },
+      );
+      await sincronizarTarefasDoMalote(malote, { transaction });
     });
     await responderMalote(res, malote, req.usuario);
   } catch (e) {
@@ -299,13 +324,19 @@ export const contar = async (req, res) => {
 export const desfazer = async (req, res) => {
   try {
     const malote = await carregar(req.params.id);
+    let dados;
     if (malote.status === "CONTADO") {
-      await malote.update({ status: "RECOLHIDO", valorContado: null, observacaoContagem: null, contadoEm: null, contadoPorId: null });
+      dados = { status: "RECOLHIDO", valorContado: null, observacaoContagem: null, contadoEm: null, contadoPorId: null };
     } else if (malote.status === "RECOLHIDO") {
-      await malote.update({ status: "AGUARDANDO_RECOLHIMENTO", recolhidoEm: null, recolhidoPorId: null });
+      dados = { status: "AGUARDANDO_RECOLHIMENTO", recolhidoEm: null, recolhidoPorId: null };
     } else {
       throw erro(400, "Não há o que desfazer neste malote.");
     }
+    // A tarefa volta a ficar aberta na agenda
+    await sequelize.transaction(async (transaction) => {
+      await malote.update(dados, { transaction });
+      await sincronizarTarefasDoMalote(malote, { transaction });
+    });
     await responderMalote(res, malote, req.usuario);
   } catch (e) {
     responderErro(res, e, "desfazer malote");
@@ -388,33 +419,6 @@ export const eventosDeMalotes = async (inicio, fim) => {
     }
   }
   return eventos;
-};
-
-// Rotas: malotes esperando recolhimento nas lojas das paradas, com dia de
-// recolhimento até o dia da rota. Só os que a pessoa recolhe (ou todos, pro gestor).
-export const malotesParaRotas = async (rotas, usuario) => {
-  const lojaIds = [
-    ...new Set(rotas.flatMap((rota) => (rota.itens || []).map((item) => item.lojaId)).filter(Boolean)),
-  ];
-  if (!lojaIds.length) return new Map();
-  const where = { lojaId: lojaIds, status: "AGUARDANDO_RECOLHIMENTO" };
-  if (!ehGestor(usuario)) where.recolhimentoIds = { [Op.contains]: [String(usuario.id)] };
-  const malotes = await Malote.findAll({ where, order: [["numeroLacre", "ASC"]] });
-  const nomes = await nomesDasPessoas(malotes);
-  const porRota = new Map();
-  for (const rota of rotas) {
-    const diaRota = rota.dataInicio
-      ? new Date(new Date(rota.dataInicio).getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10)
-      : null;
-    const lojasDaRota = new Set((rota.itens || []).map((item) => item.lojaId));
-    porRota.set(
-      rota.id,
-      malotes
-        .filter((m) => lojasDaRota.has(m.lojaId) && (!diaRota || m.dataRecolhimento <= diaRota))
-        .map((m) => serializar(m, nomes, usuario)),
-    );
-  }
-  return porRota;
 };
 
 export default { listar, opcoes, criar, editar, excluir, recolher, contar, desfazer, disponiveis };

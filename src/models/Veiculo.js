@@ -60,6 +60,11 @@ const Veiculo = sequelize.define(
       allowNull: false,
       defaultValue: "está limpo",
     },
+    // Placa (opcional, desde 07/12/2026)
+    placa: {
+      type: DataTypes.STRING(10),
+      allowNull: true,
+    },
   },
   {
     tableName: "veiculos",

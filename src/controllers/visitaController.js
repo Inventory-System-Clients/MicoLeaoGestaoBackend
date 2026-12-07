@@ -10,7 +10,7 @@ import {
 import { lojaDoEstoque } from "../utils/estoqueCompartilhado.js";
 import { temAcao } from "../permissoes/acessos.js";
 import { registrarMovimentacao } from "./movimentacaoController.js";
-import { marcarChegadaPelaMovimentacao } from "./roteiroController.js";
+import { marcarChegadaPelaMovimentacaoNaAgenda } from "../services/agendaVisitas.js";
 import { analisarFotoPelucias } from "./assistenteIaController.js";
 
 // Fotos da movimentação vêm do Cloudinary (upload direto do navegador)
@@ -199,12 +199,13 @@ const visitaController = {
               }
             : null,
       };
-      // Rota em andamento passando por essa loja: movimentação salva = chegou nela
+      // Movimentação salva na loja = chegou nela (visita da agenda do dia)
       const responder = res.json.bind(res);
       res.json = (corpo) => {
         if (res.statusCode < 400) {
-          marcarChegadaPelaMovimentacao(req.usuario.id, maquina.lojaId).catch((erro) =>
-            console.error("Erro ao marcar chegada na rota:", erro.message),
+          // Agenda do dia: chegou na visita dessa loja
+          marcarChegadaPelaMovimentacaoNaAgenda(req.usuario.id, maquina.lojaId).catch((erro) =>
+            console.error("Erro ao marcar chegada na visita:", erro.message),
           );
         }
         return responder(corpo);

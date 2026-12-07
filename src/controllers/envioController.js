@@ -9,11 +9,14 @@ import {
   Loja,
   Produto,
   Roteiro,
-  RoteiroItem,
   Transportador,
   Usuario,
 } from "../models/index.js";
 import { obterOuCriarEstoqueCentral } from "./movimentacaoEstoqueLojaController.js";
+import { garantirVisita } from "../services/agendaVisitas.js";
+import { Tarefa } from "../models/index.js";
+
+const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 
 const PREFIXO_LACRE_TEMPORARIO = "PENDENTE-";
 const gerarNumeroLacreTemporario = () =>
@@ -32,6 +35,13 @@ const includeEnvio = [
     include: [{ model: Usuario, as: "funcionario", attributes: ["id", "nome"] }],
   },
   { model: Usuario, as: "despachadoPor", attributes: ["id", "nome"] },
+  // Agenda do dia: a visita de quem leva (pessoa e dia)
+  {
+    model: Tarefa,
+    as: "visita",
+    attributes: ["id", "data", "status", "titulo"],
+    include: [{ model: Usuario, as: "responsavel", attributes: ["id", "nome"] }],
+  },
   {
     model: Lacre,
     as: "lacres",
@@ -88,17 +98,33 @@ export const criarEnvio = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
-    const { lojaDestinoId, transportadorId, roteiroId, observacao, lacres } = req.body;
+    const { lojaDestinoId, transportadorId, observacao, lacres } = req.body;
+    // Agenda do dia: quem leva (pessoa) e o dia -> vira a visita dela à loja
+    const entregadorId = req.body.entregadorId || null;
+    const dataEntrega = req.body.dataEntrega || null;
 
     if (!lojaDestinoId) {
       await transaction.rollback();
       return res.status(400).json({ error: "Selecione a loja de destino" });
     }
 
-    // Quem leva: transportador (nome) ou uma rota do nosso motorista
-    if (!transportadorId && !roteiroId) {
+    // Quem leva: transportador (nome) ou uma pessoa nossa num dia (agenda).
+    // Rota não existe mais (virou a agenda, 07/12/2026).
+    if (!transportadorId && !entregadorId) {
       await transaction.rollback();
-      return res.status(400).json({ error: "Escolha o transportador ou a rota do motorista" });
+      return res.status(400).json({ error: "Escolha quem leva: o transportador ou a pessoa e o dia" });
+    }
+    let entregador = null;
+    if (entregadorId) {
+      if (!DATA_VALIDA.test(String(dataEntrega || ""))) {
+        await transaction.rollback();
+        return res.status(400).json({ error: "Escolha o dia em que a pessoa leva o envio" });
+      }
+      entregador = await Usuario.findByPk(entregadorId, { attributes: ["id", "nome", "ativo"], transaction });
+      if (!entregador || !entregador.ativo) {
+        await transaction.rollback();
+        return res.status(400).json({ error: "Escolha uma pessoa ativa para levar o envio" });
+      }
     }
 
     if (!Array.isArray(lacres) || lacres.length === 0) {
@@ -182,15 +208,6 @@ export const criarEnvio = async (req, res) => {
       }
     }
 
-    let rota = null;
-    if (roteiroId) {
-      rota = await Roteiro.findByPk(roteiroId, { transaction });
-      if (!rota || rota.status === "FINALIZADA") {
-        await transaction.rollback();
-        return res.status(400).json({ error: "Rota inválida ou já finalizada" });
-      }
-    }
-
     // Aviso (não bloqueante de forma rígida): confere se o saldo central
     // atual já cobre o total pedido. A validação real acontece no despacho.
     const totaisPorProduto = new Map();
@@ -220,12 +237,23 @@ export const criarEnvio = async (req, res) => {
       }
     }
 
+    // A loja do envio vira visita na agenda de quem leva (se ainda não for)
+    const visita = entregador
+      ? await garantirVisita({
+          usuarioId: entregador.id,
+          lojaId: lojaDestinoId,
+          data: dataEntrega,
+          criadoPor: req.usuario,
+          transaction,
+        })
+      : null;
+
     const envio = await Envio.create(
       {
         lojaDestinoId,
         separadoPorId: req.usuario.id,
         transportadorId: transportadorId || null,
-        roteiroId: rota ? rota.id : null,
+        tarefaId: visita ? visita.id : null,
         observacao: observacao || null,
       },
       { transaction },
@@ -249,21 +277,6 @@ export const criarEnvio = async (req, res) => {
         })),
         { transaction },
       );
-    }
-
-    // A loja do envio vira parada da rota (se ainda não for)
-    if (rota) {
-      const jaTemParada = await RoteiroItem.findOne({
-        where: { roteiroId: rota.id, tipo: "LOJA", lojaId: lojaDestinoId },
-        transaction,
-      });
-      if (!jaTemParada) {
-        const total = await RoteiroItem.count({ where: { roteiroId: rota.id }, transaction });
-        await RoteiroItem.create(
-          { roteiroId: rota.id, tipo: "LOJA", lojaId: lojaDestinoId, ordem: total },
-          { transaction },
-        );
-      }
     }
 
     await transaction.commit();

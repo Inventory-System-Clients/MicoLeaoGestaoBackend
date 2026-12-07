@@ -8,9 +8,12 @@ import {
   ExtintorLoja,
 } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
+import { sequelize } from "../database/connection.js";
+import { ligacaoDaTarefa, moverTarefa } from "../services/agendaLigacoes.js";
+import { sincronizarRepeticoes } from "../services/agendaRepeticoes.js";
 import {
   ACOES_TAREFA,
-  TIPOS_TAREFA,
+  TIPOS_CRIAVEIS,
   erroTarefa,
   hojeBrasilia,
   podeUsarRota,
@@ -26,6 +29,7 @@ import {
 // automáticas e pode marcar qualquer uma como feita.
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
+const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ABERTAS = ["PENDENTE", "ACEITA", "RECUSADA"];
 const USUARIO_ATTRS = ["id", "nome", "role"];
 
@@ -37,6 +41,18 @@ const incluir = [
 ];
 
 export const ehGestorDeTarefas = (usuario) => temAcao(usuario, "tarefas.gerenciar");
+// Mexe na agenda dos outros (página de Rotas): adicionar, mudar dia, ordem
+export const mexeNaAgendaDeTodos = (usuario) =>
+  ehGestorDeTarefas(usuario) || temAcao(usuario, "roteiros.verTodos");
+
+// "HH:MM" ou vazio
+const lerHora = (hora) => {
+  if (hora === undefined) return undefined;
+  const texto = String(hora || "").trim();
+  if (!texto) return null;
+  if (!HORA_VALIDA.test(texto)) throw erroTarefa(400, "Horário inválido (use HH:MM).");
+  return texto;
+};
 
 const responder = (res, error, padrao) => {
   if (error.status) return res.status(error.status).json({ error: error.message });
@@ -101,6 +117,11 @@ const formatar = (tarefa, usuario, nomes = null) => {
   const souCriador = json.criadoPorId === usuario.id;
   const semResponsavel = pessoasIds.length === 0;
   const acao = ACOES_TAREFA[json.tipo] || ACOES_TAREFA.LIVRE;
+  const ligacao = ligacaoDaTarefa(json);
+  // Ligada a malote/manutenção/projeto: título, pessoas e cancelar são lá;
+  // manutenção e projeto também aceitam e concluem lá
+  const livre = !ligacao.controladaPelaOrigem;
+  const naAgenda = !ligacao.soNaOrigem;
   return {
     ...json,
     pessoasIds,
@@ -113,22 +134,36 @@ const formatar = (tarefa, usuario, nomes = null) => {
     tipoNome: acao.nome,
     pedeNoFeito: acao.pedeNoFeito || null,
     atrasada: ABERTAS.includes(json.status) && prazoDaTarefa(json) < hojeBrasilia(),
+    // De onde vem (malote, manutenção...) e o que muda ao mover
+    ...ligacao,
     pode: {
+      // Mudar de dia / de ordem: quem é da tarefa, quem criou ou a gestão
+      mover:
+        ABERTAS.includes(json.status) &&
+        (souResponsavel || souCriador || gestor || mexeNaAgendaDeTodos(usuario)),
       // Sem responsável: quem criou (ou o admin) pega para si
-      aceitar: json.status === "PENDENTE" && (souResponsavel || (semResponsavel && (gestor || souCriador))),
+      aceitar:
+        naAgenda && json.status === "PENDENTE" && (souResponsavel || (semResponsavel && (gestor || souCriador))),
       // Em grupo não tem recusar: a tarefa segue com as outras pessoas
-      recusar: ["PENDENTE", "ACEITA"].includes(json.status) && souResponsavel && pessoasIds.length === 1,
+      recusar: livre && ["PENDENTE", "ACEITA"].includes(json.status) && souResponsavel && pessoasIds.length === 1,
       feito:
-        (json.status === "ACEITA" && souResponsavel) ||
-        (semResponsavel && souCriador && json.status === "PENDENTE") ||
-        (gestor && ["PENDENTE", "ACEITA", "RECUSADA"].includes(json.status)),
-      editar: ABERTAS.includes(json.status) && (souCriador || gestor),
-      cancelar: ABERTAS.includes(json.status) && (souCriador || gestor),
+        naAgenda &&
+        ((json.status === "ACEITA" && souResponsavel) ||
+          (semResponsavel && souCriador && json.status === "PENDENTE") ||
+          (gestor && ["PENDENTE", "ACEITA", "RECUSADA"].includes(json.status))),
+      editar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
+      cancelar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
     },
   };
 };
 
 const formatarUma = async (tarefa, usuario) => formatar(tarefa, usuario, await nomesDasPessoas([tarefa]));
+// Várias de uma vez (agenda)
+export const formatarTarefas = async (tarefas, usuario) => {
+  const nomes = await nomesDasPessoas(tarefas);
+  return tarefas.map((tarefa) => formatar(tarefa, usuario, nomes));
+};
+export const INCLUIR_TAREFA = incluir;
 
 const buscarResponsavel = async (responsavelId) => {
   if (!responsavelId) return null;
@@ -291,6 +326,9 @@ export const aplicarPrecosAgendados = async () => {
 export const agendarTarefasAutomaticas = () => {
   sincronizarTarefasAutomaticas({ forcar: true });
   setInterval(() => sincronizarTarefasAutomaticas({ forcar: true }), 60 * 60 * 1000);
+  // Tarefas que se repetem (agenda): cria as dos próximos dias
+  sincronizarRepeticoes({ forcar: true });
+  setInterval(() => sincronizarRepeticoes({ forcar: true }), 60 * 60 * 1000);
   // Preços agendados: confere logo e a cada 5 minutos
   aplicarPrecosAgendados().catch((erro) => console.error("Erro nos preços agendados:", erro.message));
   setInterval(
@@ -397,8 +435,9 @@ const tarefaController = {
     try {
       const usuario = req.usuario;
       const { titulo, descricao, tipo = "LIVRE", dados = {}, data, dataFim } = req.body;
+      const hora = lerHora(req.body.hora) ?? null;
 
-      if (!TIPOS_TAREFA.includes(tipo)) throw erroTarefa(400, "Tipo de tarefa inválido.");
+      if (!TIPOS_CRIAVEIS.includes(tipo)) throw erroTarefa(400, "Tipo de tarefa inválido.");
       if (!DATA_VALIDA.test(data || "")) throw erroTarefa(400, "Escolha o dia da tarefa.");
       const ultimoDia = lerDataFim(data, dataFim);
       const acao = ACOES_TAREFA[tipo];
@@ -413,8 +452,12 @@ const tarefaController = {
       const tituloFinal = String(titulo || "").trim() || preparada.titulo;
       if (!tituloFinal) throw erroTarefa(400, "Escreva o que precisa ser feito.");
 
-      // Tarefa só para si mesmo já nasce aceita
+      // Tarefa só para si mesmo já nasce aceita. Quem cuida da agenda de
+      // todos (gestão) coloca direto na agenda da pessoa, como era a parada
+      // da rota: já nasce aceita (a pessoa ainda pode recusar).
       const paraMim = pessoas.length === 1 && responsavel.id === usuario.id;
+      const naAgenda = !paraMim && pessoas.length > 0 && mexeNaAgendaDeTodos(usuario);
+      const jaAceita = paraMim || naAgenda;
       const historico = [
         registro(
           usuario,
@@ -422,6 +465,7 @@ const tarefaController = {
           `${pessoas.length ? `Para ${nomesJuntos(pessoas)}` : "Sem responsável"} · ${textoDias(data, ultimoDia)}`,
         ),
         ...(paraMim ? [registro(usuario, "ACEITA")] : []),
+        ...(naAgenda ? [registro(usuario, "ACEITA", "Colocada direto na agenda")] : []),
       ];
 
       const tarefa = await Tarefa.create({
@@ -431,12 +475,13 @@ const tarefaController = {
         dados: preparada.dados,
         data,
         dataFim: ultimoDia,
+        hora,
         lojaId: preparada.lojaId,
         criadoPorId: usuario.id,
         responsavelId: responsavel?.id || null,
         pessoasIds: pessoas.map((p) => String(p.id)),
-        status: paraMim ? "ACEITA" : "PENDENTE",
-        aceitaEm: paraMim ? new Date() : null,
+        status: jaAceita ? "ACEITA" : "PENDENTE",
+        aceitaEm: jaAceita ? new Date() : null,
         historico,
       });
       res.status(201).json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
@@ -462,15 +507,25 @@ const tarefaController = {
         mudancas.titulo = novo.slice(0, 200);
       }
       if (descricao !== undefined) mudancas.descricao = String(descricao || "").trim() || null;
+      const hora = lerHora(req.body.hora);
+      if (hora !== undefined && hora !== (tarefa.hora || null)) {
+        mudancas.hora = hora;
+        detalhes.push(hora ? `horário ${hora}` : "sem horário");
+      }
+      // Dia novo: vai pelo moverTarefa (muda junto o que está ligado)
+      let novoInicio = tarefa.data;
+      let novoFim = tarefa.dataFim || null;
       if (data !== undefined || dataFim !== undefined) {
-        const novoInicio = data !== undefined ? data : tarefa.data;
+        novoInicio = data !== undefined ? data : tarefa.data;
         if (!DATA_VALIDA.test(novoInicio || "")) throw erroTarefa(400, "Escolha o dia da tarefa.");
-        const novoFim = lerDataFim(novoInicio, dataFim !== undefined ? dataFim : tarefa.dataFim);
-        if (novoInicio !== tarefa.data || (novoFim || null) !== (tarefa.dataFim || null)) {
-          mudancas.data = novoInicio;
-          mudancas.dataFim = novoFim;
-          detalhes.push(`dia ${textoDias(tarefa.data, tarefa.dataFim)} → ${textoDias(novoInicio, novoFim)}`);
-        }
+        // Sem fim novo: o período anda junto (moverTarefa mantém o tamanho)
+        novoFim = dataFim !== undefined ? lerDataFim(novoInicio, dataFim) : tarefa.dataFim || null;
+      }
+      const mudaInicio = novoInicio !== tarefa.data;
+      // Só o último dia mudou (o primeiro ficou): é só da tarefa
+      if (!mudaInicio && novoFim !== (tarefa.dataFim || null)) {
+        mudancas.dataFim = novoFim;
+        detalhes.push(`dia ${textoDias(tarefa.data, tarefa.dataFim)} → ${textoDias(novoInicio, novoFim)}`);
       }
       const novasPessoas = await lerPessoas(req.body);
       const atuais = pessoasDa(tarefa.toJSON());
@@ -487,12 +542,67 @@ const tarefaController = {
         detalhes.push(novasPessoas.length ? `agora é para ${nomesJuntos(novasPessoas)}` : "agora sem responsável");
       }
 
-      if (Object.keys(mudancas).length === 0) return res.json(await formatarUma(tarefa, usuario));
-      mudancas.historico = comHistorico(tarefa, registro(usuario, "EDITADA", detalhes.join("; ") || null));
-      await tarefa.update(mudancas);
+      if (Object.keys(mudancas).length === 0 && !mudaInicio) return res.json(await formatarUma(tarefa, usuario));
+      await sequelize.transaction(async (transaction) => {
+        if (mudaInicio) {
+          const texto = await moverTarefa(tarefa, novoInicio, { transaction, usuario });
+          if (texto) detalhes.push(texto);
+          // O período mantém o tamanho no moverTarefa; se mandou outro fim, vale ele
+          if (dataFim !== undefined) mudancas.dataFim = novoFim;
+        }
+        mudancas.historico = comHistorico(tarefa, registro(usuario, "EDITADA", detalhes.join("; ") || null));
+        await tarefa.update(mudancas, { transaction });
+      });
       res.json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
     } catch (error) {
       responder(res, error, "Erro ao editar tarefa");
+    }
+  },
+
+  // Agenda: arrastar para outro dia (ou "Mudar dia"). Muda junto a data lá
+  // na origem (malote, manutenção...). body: { data, ordem? }
+  async mover(req, res) {
+    try {
+      const usuario = req.usuario;
+      const tarefa = await carregarTarefa(req.params.id);
+      if (!formatar(tarefa, usuario).pode.mover) throw erroTarefa(403, "Você não pode mudar o dia desta tarefa.");
+      const { data } = req.body || {};
+      const ordem = req.body?.ordem === undefined ? undefined : Number.isInteger(req.body.ordem) ? req.body.ordem : null;
+      await sequelize.transaction(async (transaction) => {
+        const texto = await moverTarefa(tarefa, data, { transaction, ordem, usuario });
+        if (texto) {
+          await tarefa.update(
+            { historico: comHistorico(tarefa, registro(usuario, "MOVIDA", texto)) },
+            { transaction },
+          );
+        }
+      });
+      res.json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
+    } catch (error) {
+      responder(res, error, "Erro ao mudar o dia da tarefa");
+    }
+  },
+
+  // Agenda: nova ordem das tarefas de um dia. body: { ids: [id, id, ...] }
+  async ordenar(req, res) {
+    try {
+      const usuario = req.usuario;
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
+      if (!ids.length) throw erroTarefa(400, "Mande as tarefas na nova ordem.");
+      const tarefas = await Tarefa.findAll({ where: { id: ids }, include: incluir });
+      const porId = new Map(tarefas.map((t) => [t.id, t]));
+      if (tarefas.some((t) => !formatar(t, usuario).pode.mover)) {
+        throw erroTarefa(403, "Você não pode mudar a ordem de alguma dessas tarefas.");
+      }
+      await sequelize.transaction(async (transaction) => {
+        for (const [posicao, id] of ids.entries()) {
+          const tarefa = porId.get(id);
+          if (tarefa && tarefa.ordem !== posicao) await tarefa.update({ ordem: posicao }, { transaction });
+        }
+      });
+      res.json({ ok: true });
+    } catch (error) {
+      responder(res, error, "Erro ao mudar a ordem das tarefas");
     }
   },
 

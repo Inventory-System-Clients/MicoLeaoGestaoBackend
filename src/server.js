@@ -7,8 +7,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { sequelize } from "./database/connection.js";
 import routes from "./routes/index.js";
-import { agendarSincronizacaoDeRotas } from "./controllers/roteiroController.js";
 import { agendarTarefasAutomaticas } from "./controllers/tarefaController.js";
+import { sincronizarLigacoesExistentes } from "./services/agendaSincronizar.js";
+import { migrarRotasParaAgenda } from "./services/agendaMigracao.js";
 
 dotenv.config();
 
@@ -134,7 +135,6 @@ const startServer = async () => {
     // Para evitar erros de sintaxe SQL ao adicionar constraints
     await sequelize.sync();
     console.log("✅ Database sincronizado!");
-    agendarSincronizacaoDeRotas();
     // Extintor e contrato vencendo viram tarefa (Análise > Tarefas)
     agendarTarefasAutomaticas();
 
@@ -152,6 +152,12 @@ const startServer = async () => {
           defaultValue: {},
         });
         console.log("✅ Coluna acessos_personalizados adicionada aos usuários!");
+      }
+      // Veículos: placa (opcional) — tela de Veículos refeita em 07/12/2026
+      const colunasVeiculos = await queryInterface.describeTable("veiculos");
+      if (!colunasVeiculos.placa) {
+        await queryInterface.addColumn("veiculos", "placa", { type: DataTypes.STRING(10), allowNull: true });
+        console.log("✅ Coluna placa adicionada aos veículos!");
       }
       // Jornada diária do ponto (minutos)
       if (!colunasUsuarios.jornada_diaria_minutos) {
@@ -294,6 +300,24 @@ const startServer = async () => {
         console.log("✅ Coluna data_fim adicionada às tarefas!");
       }
 
+      // Agenda do dia (rotas viraram tarefas por dia): horário, ordem no dia,
+      // repetição e dados da visita à loja
+      const novasAgenda = [
+        ["hora", { type: DataTypes.STRING(5), allowNull: true }],
+        ["ordem", { type: DataTypes.INTEGER, allowNull: true }],
+        ["repeticao_id", { type: DataTypes.INTEGER, allowNull: true }],
+        ["visita", { type: DataTypes.JSONB, allowNull: true }],
+      ];
+      for (const [coluna, definicao] of novasAgenda) {
+        if (!colunasTarefas[coluna]) {
+          await queryInterface.addColumn("tarefas", coluna, definicao);
+          console.log(`✅ Coluna ${coluna} adicionada às tarefas!`);
+        }
+      }
+      await sequelize.query(
+        `CREATE INDEX IF NOT EXISTS tarefas_repeticao_id ON tarefas (repeticao_id)`,
+      );
+
       // Rotas do motorista (roteiros com início/fim) e envio ligado à rota
       const colunasRoteirosRota = await queryInterface.describeTable("roteiros");
       const novasRoteiros = [
@@ -313,6 +337,11 @@ const startServer = async () => {
       const colunasEnvios = await queryInterface.describeTable("envios");
       if (!colunasEnvios.roteiroId) {
         await queryInterface.addColumn("envios", "roteiroId", { type: DataTypes.UUID, allowNull: true });
+      }
+      // Agenda do dia: envio ligado à visita (tarefa) de quem leva
+      if (!colunasEnvios.tarefaId) {
+        await queryInterface.addColumn("envios", "tarefaId", { type: DataTypes.INTEGER, allowNull: true });
+        console.log("✅ Coluna tarefaId adicionada aos envios!");
       }
       if (colunasEnvios.transportadorId && colunasEnvios.transportadorId.allowNull === false) {
         await sequelize.query('ALTER TABLE envios ALTER COLUMN "transportadorId" DROP NOT NULL;');
@@ -1155,6 +1184,19 @@ const startServer = async () => {
         ativo: true,
       });
       console.log("✅ Usuário admin criado:", adminEmail);
+    }
+
+    // Agenda do dia: malotes, manutenções e projetos abertos viram tarefa
+    // (já com as colunas novas criadas acima). Idempotente.
+    sincronizarLigacoesExistentes();
+
+    // Agenda do dia, etapa 6: rotas abertas viram visitas na agenda; as
+    // "sem data" são apagadas. Antes de abrir a porta (e antes do início
+    // automático das rotas). Idempotente: rota migrada fica finalizada.
+    try {
+      await migrarRotasParaAgenda();
+    } catch (error) {
+      console.error("[agenda] Falha na migração das rotas:", error.message);
     }
 
     app.listen(PORT, "0.0.0.0", () => {

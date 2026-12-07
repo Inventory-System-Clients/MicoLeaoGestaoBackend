@@ -15,6 +15,7 @@ import {
   ExtintorLoja,
   Shopping,
 } from "../models/index.js";
+import { sincronizarTarefaDoProjeto } from "../services/agendaSincronizar.js";
 import { ehLojaDeProjetoEmImplantacao } from "../utils/lojaProjeto.js";
 import {
   STATUS_PROJETO_FECHADO,
@@ -353,6 +354,8 @@ const projetoLojaController = {
       );
 
       await salvarReservas(projeto.id, reservas, transaction);
+      // Agenda do dia: a abertura prevista vira tarefa de quem criou
+      await sincronizarTarefaDoProjeto(projeto, { transaction });
 
       const custosNormalizados = normalizarCustos(custos);
       if (custosNormalizados.length > 0) {
@@ -470,6 +473,7 @@ const projetoLojaController = {
         },
         { transaction },
       );
+      await sincronizarTarefaDoProjeto(projeto, { transaction });
 
       if (!jaConcluido) {
         await salvarReservas(projeto.id, reservas, transaction);
@@ -617,6 +621,7 @@ const projetoLojaController = {
       );
 
       await projeto.update({ status: "CONCLUIDO" }, { transaction });
+      await sincronizarTarefaDoProjeto(projeto, { transaction });
       await transaction.commit();
 
       const projetoCompleto = await buscarProjetoCompleto(projeto.id);
@@ -655,6 +660,7 @@ const projetoLojaController = {
         transaction,
       });
       await projeto.destroy({ transaction });
+      await sincronizarTarefaDoProjeto(projeto.id, { transaction, excluido: true });
 
       if (ehLojaDeProjetoEmImplantacao(loja)) {
         await GastoFixoLoja.destroy({ where: { lojaId: loja.id }, transaction });

@@ -127,6 +127,28 @@ const Tarefa = sequelize.define(
       allowNull: false,
       defaultValue: false,
     },
+    // Agenda do dia (página de Rotas): horário opcional ("HH:MM") e a
+    // posição da tarefa no dia (menor = primeiro)
+    hora: {
+      type: DataTypes.STRING(5),
+      allowNull: true,
+    },
+    ordem: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    // Gerada por uma repetição (TarefaRepeticao); mover muda só este dia
+    repeticaoId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "repeticao_id",
+    },
+    // Visita à loja (tipo VISITAR_LOJA): o que aconteceu lá
+    // { chegadaEm, chegadaOrigem, saidaEm, maquinasConcluidas: [{ maquinaId, em }] }
+    visita: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+    },
     // [{ em, porId, porNome, acao, detalhe }]
     historico: {
       type: DataTypes.JSONB,

@@ -1,4 +1,5 @@
 import { Op } from "sequelize";
+import { ligacaoDaTarefa } from "../services/agendaLigacoes.js";
 import {
   Tarefa,
   PeriodoCalendario,
@@ -214,7 +215,8 @@ const calendarioController = {
           status: tarefa.status,
           atrasada: ["PENDENTE", "ACEITA", "RECUSADA"].includes(tarefa.status) && prazoDaTarefa(tarefa) < hoje,
           tarefaId: tarefa.id,
-          link: "/tarefas",
+          // Ligada a malote/manutenção/projeto: abre lá
+          link: ligacaoDaTarefa(tarefa).origemLink || "/tarefas",
         })),
         ...periodos.map((periodo) => ({
           id: `periodo-${periodo.id}`,
@@ -318,7 +320,30 @@ const calendarioController = {
         })),
       ].filter((evento) => evento.data);
 
-      res.json({ inicio, fim, hoje, eventos });
+      // Agenda do dia: malote, manutenção e projeto que já viraram tarefa
+      // aparecem só como tarefa (com o dia certo e quem faz)
+      const origemDoEvento = (evento) => {
+        const id = String(evento.id);
+        if (id.startsWith("malote-rec-")) return `MALOTE_RECOLHER:${id.slice(11)}`;
+        if (id.startsWith("malote-cont-")) return `MALOTE_CONTAR:${id.slice(12)}`;
+        if (id.startsWith("manutencao-")) return `MANUTENCAO:${id.slice(11)}`;
+        if (id.startsWith("projeto-")) return `PROJETO:${id.slice(8)}`;
+        return null;
+      };
+      const candidatas = [...new Set(eventos.map(origemDoEvento).filter(Boolean))];
+      const viraramTarefa = new Set(
+        candidatas.length
+          ? (
+              await Tarefa.findAll({
+                where: { origem: candidatas, status: { [Op.ne]: "CANCELADA" } },
+                attributes: ["origem"],
+              })
+            ).map((tarefa) => tarefa.origem)
+          : [],
+      );
+      const semRepetir = eventos.filter((evento) => !viraramTarefa.has(origemDoEvento(evento)));
+
+      res.json({ inicio, fim, hoje, eventos: semRepetir });
     } catch (error) {
       responder(res, error, "Erro ao carregar o calendário");
     }

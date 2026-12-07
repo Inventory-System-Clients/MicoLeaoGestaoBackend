@@ -14,6 +14,9 @@ router.get("/", autenticar, tarefaController.listar);
 router.get("/opcoes", autenticar, tarefaController.opcoes);
 router.post("/", autenticar, tarefaController.criar);
 router.put("/:id", autenticar, tarefaController.editar);
+// Agenda: mudar de dia (muda junto o que está ligado) e a ordem no dia
+router.patch("/ordem", autenticar, tarefaController.ordenar);
+router.patch("/:id/mover", autenticar, tarefaController.mover);
 router.post("/:id/aceitar", autenticar, tarefaController.aceitar);
 router.post("/:id/recusar", autenticar, tarefaController.recusar);
 router.post("/:id/feito", autenticar, tarefaController.feito);
