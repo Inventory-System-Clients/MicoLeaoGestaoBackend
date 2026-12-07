@@ -695,6 +695,14 @@ const startServer = async () => {
           },
         ],
         [
+          "entrega_premio",
+          {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: true,
+          },
+        ],
+        [
           "geradora_receita",
           {
             type: DataTypes.BOOLEAN,

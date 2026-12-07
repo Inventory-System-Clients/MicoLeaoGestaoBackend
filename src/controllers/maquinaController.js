@@ -172,6 +172,7 @@ export const criarMaquina = async (req, res) => {
       geradoraReceita,
       categoriaGeradora,
       telemetria,
+      entregaPremio,
     } = req.body;
 
     if (!codigo) {
@@ -235,7 +236,7 @@ export const criarMaquina = async (req, res) => {
         statusOperacao: statusFinal,
         motivoParada,
       }),
-      capacidadePadrao: capacidadePadrao || 100,
+      capacidadePadrao: entregaPremio === false ? 0 : capacidadePadrao || 100,
       custoAquisicao:
         custoAquisicao !== undefined && custoAquisicao !== null && custoAquisicao !== ""
           ? custoAquisicao
@@ -255,6 +256,7 @@ export const criarMaquina = async (req, res) => {
       localizacao,
       datasAuditoria: normalizarDatasAuditoria(datasAuditoria),
       auditoria: Boolean(auditoria),
+      entregaPremio: entregaPremio === undefined ? true : Boolean(entregaPremio),
     });
 
     // Máquina já nasceu numa loja: registra nos projetos abertos dela
@@ -305,6 +307,7 @@ export const atualizarMaquina = async (req, res) => {
       geradoraReceita,
       categoriaGeradora,
       telemetria,
+      entregaPremio,
     } = req.body;
 
     // Verificar se novo código já existe em outra máquina
@@ -404,6 +407,8 @@ export const atualizarMaquina = async (req, res) => {
           ? normalizarDatasAuditoria(datasAuditoria)
           : maquina.datasAuditoria,
       auditoria: auditoria !== undefined ? Boolean(auditoria) : maquina.auditoria,
+      entregaPremio:
+        entregaPremio !== undefined ? Boolean(entregaPremio) : maquina.entregaPremio,
     });
 
     // Trocou de loja pelo cadastro: registra nos projetos abertos
@@ -502,7 +507,7 @@ export const obterEstoqueAtual = async (req, res) => {
       estoqueAtual,
       percentualEstoque: percentualEstoque.toFixed(2),
       estoqueMinimo,
-      alertaEstoqueBaixo: estoqueAtual < estoqueMinimo,
+      alertaEstoqueBaixo: maquina.entregaPremio !== false && estoqueAtual < estoqueMinimo,
       ultimaAtualizacao: ultimaMovimentacao?.dataColeta,
     });
   } catch (error) {

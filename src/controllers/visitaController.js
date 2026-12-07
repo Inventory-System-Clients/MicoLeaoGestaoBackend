@@ -109,7 +109,7 @@ const visitaController = {
   async maquina(req, res) {
     try {
       const maquina = await Maquina.findByPk(req.params.id, {
-        attributes: ["id", "codigo", "nome", "tipo", "capacidadePadrao", "lojaId"],
+        attributes: ["id", "codigo", "nome", "tipo", "capacidadePadrao", "lojaId", "entregaPremio"],
       });
       if (!maquina) return res.status(404).json({ error: "Máquina não encontrada" });
       if (!(await podeNaLoja(req.usuario, maquina.lojaId))) {
@@ -166,7 +166,7 @@ const visitaController = {
   // movimentação de sempre (contadores, estoque da loja, faturamento)
   async registrar(req, res, next) {
     try {
-      const maquina = await Maquina.findByPk(req.body.maquinaId, { attributes: ["id", "lojaId"] });
+      const maquina = await Maquina.findByPk(req.body.maquinaId, { attributes: ["id", "lojaId", "entregaPremio"] });
       if (!maquina) return res.status(404).json({ error: "Máquina não encontrada" });
       if (!(await podeNaLoja(req.usuario, maquina.lojaId))) {
         return res.status(403).json({ error: "Você não tem acesso a essa loja." });
@@ -199,6 +199,19 @@ const visitaController = {
               }
             : null,
       };
+      // Máquina que não entrega prêmio: sem contador OUT, sem abastecimento
+      // e sem produto (só o contador IN e as fichas contam)
+      if (maquina.entregaPremio === false) {
+        Object.assign(req.body, {
+          totalPre: 0,
+          sairam: 0,
+          abastecidas: 0,
+          totalPos: 0,
+          contadorOut: null,
+          retiradaEstoque: false,
+          produtos: [],
+        });
+      }
       // Movimentação salva na loja = chegou nela (visita da agenda do dia)
       const responder = res.json.bind(res);
       res.json = (corpo) => {

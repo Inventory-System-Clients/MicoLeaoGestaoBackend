@@ -163,6 +163,14 @@ const Maquina = sequelize.define(
       comment:
         "Quando geradoraReceita=true: TROCADORA (só troca dinheiro por ficha) ou MAQUINA (jogo com prêmio)",
     },
+    entregaPremio: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: "entrega_premio",
+      comment:
+        "false = máquina não entrega prêmio: sem produto, sem abastecimento e sem contador OUT na movimentação",
+    },
     telemetria: {
       type: DataTypes.STRING(100),
       allowNull: true,

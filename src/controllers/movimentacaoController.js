@@ -126,6 +126,8 @@ export const registrarMovimentacao = async (req, res) => {
     if (!maquina) {
       return res.status(404).json({ error: "Máquina não encontrada" });
     }
+    // Máquina que não entrega prêmio: nunca conta prêmio saindo
+    if (maquina.entregaPremio === false) saidaRecalculada = 0;
     // Estoque emprestado: abastece/devolve no estoque da loja que empresta
     const lojaEstoqueId = await lojaDoEstoque(maquina.lojaId);
 
