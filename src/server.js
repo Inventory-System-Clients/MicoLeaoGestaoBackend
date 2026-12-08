@@ -593,6 +593,13 @@ const startServer = async () => {
       // Mudança feita por outra instância do servidor chega em até 1 minuto
       const { recarregarPerfis } = await import("./permissoes/perfisCache.js");
       setInterval(() => recarregarPerfis().catch((e) => console.error("[perfis] recarregar:", e.message)), 60000).unref();
+      // Configurações (Desenvolvimento → Configurações): mesmo esquema
+      const { recarregarConfiguracoes } = await import("./services/configuracoes.js");
+      await recarregarConfiguracoes();
+      setInterval(
+        () => recarregarConfiguracoes().catch((e) => console.error("[configuracoes] recarregar:", e.message)),
+        60000,
+      ).unref();
     }
 
     {

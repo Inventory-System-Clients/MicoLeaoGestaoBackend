@@ -1,3 +1,4 @@
+import { lerConfig } from "../services/configuracoes.js";
 import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
 import {
@@ -27,9 +28,7 @@ const STATUS_ABERTOS = ["PENDENTE", "ACEITA", "AGUARDANDO"];
 const STATUS_VALIDOS = [...STATUS_ABERTOS, "CONCLUIDA", "FINALIZADA"];
 // Perfis que não recebem manutenção como setor
 const PERFIS_FORA_DO_SETOR = ["ADMIN", "DESENVOLVEDOR"];
-const DIAS_RECORRENCIA = 30;
-const MINIMO_RECENTES_RECORRENCIA = 3;
-const MINIMO_MESMO_TIPO_RECORRENCIA = 2;
+// Recorrência e "sem prazo vira atrasada": Desenvolvimento → Configurações
 
 const includeAdmin = [
   {
@@ -219,6 +218,7 @@ const avaliarRecorrencia = async (maquinaId, tipoProblema, transaction) => {
   const motivos = [];
 
   const desde = new Date();
+  const DIAS_RECORRENCIA = lerConfig("manutencao.recorrenciaDias");
   desde.setDate(desde.getDate() - DIAS_RECORRENCIA);
 
   const recentes = await Manutencao.count({
@@ -226,7 +226,7 @@ const avaliarRecorrencia = async (maquinaId, tipoProblema, transaction) => {
     transaction,
   });
 
-  if (recentes >= MINIMO_RECENTES_RECORRENCIA) {
+  if (recentes >= lerConfig("manutencao.recorrenciaMinimo")) {
     motivos.push(
       `Esta máquina já teve ${recentes} manutenções nos últimos ${DIAS_RECORRENCIA} dias.`,
     );
@@ -238,7 +238,7 @@ const avaliarRecorrencia = async (maquinaId, tipoProblema, transaction) => {
       transaction,
     });
 
-    if (mesmoTipo >= MINIMO_MESMO_TIPO_RECORRENCIA) {
+    if (mesmoTipo >= lerConfig("manutencao.recorrenciaMesmoTipo")) {
       motivos.push(
         `O problema "${tipoProblema}" já se repetiu ${mesmoTipo} vezes nesta máquina.`,
       );
@@ -248,7 +248,6 @@ const avaliarRecorrencia = async (maquinaId, tipoProblema, transaction) => {
   return { recorrente: motivos.length > 0, motivos };
 };
 
-const DIAS_ABERTA_SEM_PRAZO_ALERTA = 15;
 
 // --- ALERTA: MANUTENÇÃO EM ABERTO HÁ MUITO TEMPO ---
 export const alertasManutencaoAtrasada = async (req, res) => {
@@ -272,7 +271,7 @@ export const alertasManutencaoAtrasada = async (req, res) => {
         const prazoVencido =
           manutencao.prazo && new Date(manutencao.prazo) < hoje;
         const abertaSemPrazo =
-          !manutencao.prazo && diasAberta >= DIAS_ABERTA_SEM_PRAZO_ALERTA;
+          !manutencao.prazo && diasAberta >= lerConfig("manutencao.diasSemPrazo");
 
         if (!prazoVencido && !abertaSemPrazo) return null;
 

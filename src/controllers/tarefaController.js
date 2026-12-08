@@ -20,8 +20,8 @@ import {
   tiposPermitidos,
 } from "../services/tarefaAcoes.js";
 import {
-  DIAS_ANTECEDENCIA_EXTINTOR,
-  DIAS_ANTECEDENCIA_CONTRATO_DEFAULT,
+  diasAntecedenciaExtintor,
+  diasAntecedenciaContrato,
 } from "./relatorioController.js";
 
 // Tarefas (Análise > Tarefas). Cada um vê as que criou e as que são para ele;
@@ -198,7 +198,7 @@ const carregarTarefa = async (id) => {
 
 // ---------------------------------------------------------------------------
 // Tarefas automáticas: extintor e contrato vencendo viram tarefa, no mesmo
-// prazo do alerta (extintor: DIAS_ANTECEDENCIA_EXTINTOR; contrato: os dias de
+// prazo do alerta (extintor: diasAntecedenciaExtintor(); contrato: os dias de
 // aviso da loja). Aparecem no calendário no dia do vencimento, sem
 // responsável: o admin escolhe quem faz. Se a data mudar no cadastro (ou o
 // extintor sair), a tarefa aberta é cancelada e nasce outra se precisar.
@@ -223,7 +223,7 @@ export const sincronizarTarefasAutomaticas = async ({ forcar = false } = {}) => 
     const extintores = await ExtintorLoja.findAll({
       include: [{ model: Loja, as: "loja", where: { ativo: true }, attributes: ["id", "nome"] }],
     });
-    const limiteExtintor = somarDias(hoje, DIAS_ANTECEDENCIA_EXTINTOR);
+    const limiteExtintor = somarDias(hoje, diasAntecedenciaExtintor());
     for (const extintor of extintores) {
       if (extintor.dataVencimento > limiteExtintor) continue;
       const nome = extintor.identificacao || extintor.numero;
@@ -242,7 +242,7 @@ export const sincronizarTarefasAutomaticas = async ({ forcar = false } = {}) => 
     });
     for (const loja of lojas) {
       const diasAviso =
-        loja.contratoAvisoAdiadoDias ?? loja.diasAvisoContrato ?? DIAS_ANTECEDENCIA_CONTRATO_DEFAULT;
+        loja.contratoAvisoAdiadoDias ?? loja.diasAvisoContrato ?? diasAntecedenciaContrato();
       if (loja.dataFimContrato > somarDias(hoje, diasAviso)) continue;
       desejadas.set(`CONTRATO:${loja.id}:${loja.dataFimContrato}`, {
         tipo: "RENOVAR_CONTRATO",

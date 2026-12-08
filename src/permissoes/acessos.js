@@ -88,7 +88,12 @@ export const LIMITES_PADRAO = {
 
 // Sempre liberado pra quem está logado: ver e editar o próprio perfil
 // e a lista de perfis (nome e cor, para as telas; as permissões só vão para quem gerencia perfis)
-export const ROTAS_SEMPRE_LIBERADAS = ["GET /api/auth/perfil", "PUT /api/auth/perfil", "GET /api/perfis"];
+export const ROTAS_SEMPRE_LIBERADAS = [
+  "GET /api/auth/perfil",
+  "PUT /api/auth/perfil",
+  "GET /api/perfis",
+  "GET /api/configuracoes", // valores dos alertas (as telas usam os mesmos)
+];
 
 // Admin e Desenvolvedor sempre; perfil do cadastro marcado como acesso total também
 export const ehPerfilAcessoTotal = (role) =>

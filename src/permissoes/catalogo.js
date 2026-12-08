@@ -1198,6 +1198,13 @@ export const CATALOGO = [
         ],
       },
       {
+        // 08/12/2026: Desenvolvimento → Configurações (ex.: % do alerta de jogadas)
+        chave: "configuracoes.editar",
+        nome: "Mudar as configurações do sistema (prazos e porcentagens dos alertas)",
+        rotas: ["PUT /api/configuracoes/:chave"],
+        telas: ["/desenvolvimento"],
+      },
+      {
         chave: "modoSeguranca.ativar",
         nome: "Ativar o modo segurança",
         rotas: ["POST /api/modo-seguranca/ativar"],

@@ -1,3 +1,4 @@
+import { lerConfig } from "../services/configuracoes.js";
 // Endpoint novo: ranking de lucro bruto das lojas
 export const rankingLucroBrutoLojas = async (req, res) => {
   try {
@@ -900,7 +901,7 @@ export const alertasEstoque = async (req, res) => {
   }
 };
 
-const DIAS_SEM_MOVIMENTACAO_ALERTA = 15;
+// Dias sem movimentação para o alerta: Desenvolvimento → Configurações
 
 // --- ALERTA: MÁQUINA SEM MOVIMENTAÇÃO RECENTE ---
 export const alertasMaquinaParada = async (req, res) => {
@@ -928,7 +929,7 @@ export const alertasMaquinaParada = async (req, res) => {
 
       if (
         diasSemMovimentacao === null ||
-        diasSemMovimentacao >= DIAS_SEM_MOVIMENTACAO_ALERTA
+        diasSemMovimentacao >= lerConfig("alertas.diasMaquinaParada")
       ) {
         alertas.push({
           maquina: {
@@ -965,7 +966,8 @@ export const alertasMaquinaParada = async (req, res) => {
 };
 
 // Também usado pelas tarefas automáticas (tarefaController)
-export const DIAS_ANTECEDENCIA_EXTINTOR = 30;
+// Antecedência do aviso: Desenvolvimento → Configurações (padrão 30)
+export const diasAntecedenciaExtintor = () => lerConfig("alertas.diasExtintor");
 
 // --- ALERTA: EXTINTOR VENCENDO ---
 export const alertasExtintor = async (req, res) => {
@@ -984,7 +986,7 @@ export const alertasExtintor = async (req, res) => {
     const hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
     const limite = new Date(hoje);
-    limite.setDate(limite.getDate() + DIAS_ANTECEDENCIA_EXTINTOR);
+    limite.setDate(limite.getDate() + diasAntecedenciaExtintor());
 
     const alertas = extintores
       .filter((extintor) => new Date(extintor.dataVencimento) <= limite)
@@ -1019,7 +1021,8 @@ export const alertasExtintor = async (req, res) => {
   }
 };
 
-export const DIAS_ANTECEDENCIA_CONTRATO_DEFAULT = 60;
+// Antecedência padrão: Desenvolvimento → Configurações (padrão 60)
+export const diasAntecedenciaContrato = () => lerConfig("alertas.diasContrato");
 
 // --- ALERTA: CONTRATO VENCENDO ---
 export const alertasContrato = async (req, res) => {
@@ -1048,7 +1051,7 @@ export const alertasContrato = async (req, res) => {
         const diasAviso =
           loja.contratoAvisoAdiadoDias ??
           loja.diasAvisoContrato ??
-          DIAS_ANTECEDENCIA_CONTRATO_DEFAULT;
+          diasAntecedenciaContrato();
         const vencimento = new Date(loja.dataFimContrato);
         const diasRestantes = Math.floor(
           (vencimento - hoje) / (1000 * 60 * 60 * 24),
@@ -2383,9 +2386,8 @@ export const alertasMovimentacaoIn = async (req, res) => {
 };
 
 // --- ALERTAS DE PELÚCIA SAINDO FORA DO ESPERADO ---
-// Alerta quando as jogadas por prêmio ficam 10% (ou mais) acima ou abaixo do
-// "Jogadas por prêmio" da máquina
-export const PERCENTUAL_ALERTA_JOGADAS = 10;
+// Alerta quando as jogadas por prêmio ficam X% (ou mais) acima ou abaixo do
+// "Jogadas por prêmio" da máquina. X: Desenvolvimento → Configurações (padrão 10)
 export const alertasBomDesempenho = async (req, res) => {
   try {
     const maquinas = await Maquina.findAll({
@@ -2393,6 +2395,7 @@ export const alertasBomDesempenho = async (req, res) => {
       include: [{ model: Loja, as: "loja", attributes: ["nome"] }],
     });
     const alertas = [];
+    const percentualAlerta = lerConfig("alertas.jogadasPercentual");
 
     for (const maquina of maquinas) {
       const jogadasEsperadas = Number(maquina.jogadasBoasPorPelucia || 0);
@@ -2458,7 +2461,7 @@ export const alertasBomDesempenho = async (req, res) => {
       const percentualDiferenca = Number(
         (((jogadasPorPelucia - jogadasEsperadas) / jogadasEsperadas) * 100).toFixed(1),
       );
-      if (Math.abs(percentualDiferenca) >= PERCENTUAL_ALERTA_JOGADAS) {
+      if (Math.abs(percentualDiferenca) >= percentualAlerta) {
         const estaAbaixoDaMeta = jogadasPorPelucia < jogadasEsperadas;
         const metadadosAtual = montarMetadadosMovimentacao(atual);
         const metadadosAnterior = montarMetadadosMovimentacao(anterior);
@@ -2488,7 +2491,7 @@ export const alertasBomDesempenho = async (req, res) => {
             Math.abs(jogadasEsperadas - jogadasPorPelucia).toFixed(2),
           ),
           percentualDiferenca,
-          percentualAlerta: PERCENTUAL_ALERTA_JOGADAS,
+          percentualAlerta,
           ...metadadosAnterior,
           ...metadadosAtual,
           usuarioAnterior: metadadosAnterior.usuarioNome,

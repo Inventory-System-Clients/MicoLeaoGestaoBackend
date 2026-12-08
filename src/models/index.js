@@ -71,6 +71,7 @@ import LancamentoMeta from "./LancamentoMeta.js";
 import Tarefa from "./Tarefa.js";
 import TarefaRepeticao from "./TarefaRepeticao.js";
 import Perfil from "./Perfil.js";
+import Configuracao from "./Configuracao.js";
 import PeriodoCalendario from "./PeriodoCalendario.js";
 import Shopping from "./Shopping.js";
 import Documento from "./Documento.js";
@@ -111,6 +112,7 @@ Loja.belongsTo(Shopping, { foreignKey: "shoppingId", as: "shopping" });
 ProjetoLoja.belongsTo(Shopping, { foreignKey: "shoppingId", as: "shopping" });
 // Documentos em PDF (contrato da loja, documentos do projeto)
 Documento.belongsTo(Usuario, { foreignKey: "enviadoPorId", as: "enviadoPor" });
+Configuracao.belongsTo(Usuario, { foreignKey: "atualizadoPorId", as: "atualizadoPor", constraints: false });
 
 // Estoque emprestado: loja que usa o estoque de outra
 Loja.belongsTo(Loja, { foreignKey: "estoqueLojaId", as: "lojaDoEstoque" });
@@ -877,4 +879,5 @@ export {
   TarefaRepeticao,
   PeriodoCalendario,
   Perfil,
+  Configuracao,
 };
