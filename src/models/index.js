@@ -64,6 +64,7 @@ import CotacaoMoeda from "./CotacaoMoeda.js";
 import RegistroPonto from "./RegistroPonto.js";
 import PontoExtraDia from "./PontoExtraDia.js";
 import CategoriaProduto from "./CategoriaProduto.js";
+import SubcategoriaProduto from "./SubcategoriaProduto.js";
 import LocalPonto from "./LocalPonto.js";
 import MetaLoja from "./MetaLoja.js";
 import ComissaoMeta from "./ComissaoMeta.js";
@@ -113,6 +114,9 @@ ProjetoLoja.belongsTo(Shopping, { foreignKey: "shoppingId", as: "shopping" });
 // Documentos em PDF (contrato da loja, documentos do projeto)
 Documento.belongsTo(Usuario, { foreignKey: "enviadoPorId", as: "enviadoPor" });
 Configuracao.belongsTo(Usuario, { foreignKey: "atualizadoPorId", as: "atualizadoPor", constraints: false });
+// Subcategorias de produto (cada uma dentro de uma categoria)
+CategoriaProduto.hasMany(SubcategoriaProduto, { foreignKey: "categoriaId", as: "subcategorias", onDelete: "CASCADE" });
+SubcategoriaProduto.belongsTo(CategoriaProduto, { foreignKey: "categoriaId", as: "categoria" });
 
 // Estoque emprestado: loja que usa o estoque de outra
 Loja.belongsTo(Loja, { foreignKey: "estoqueLojaId", as: "lojaDoEstoque" });
@@ -871,6 +875,7 @@ export {
   RegistroPonto,
   PontoExtraDia,
   CategoriaProduto,
+  SubcategoriaProduto,
   LocalPonto,
   MetaLoja,
   ComissaoMeta,

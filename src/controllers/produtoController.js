@@ -1,5 +1,5 @@
 import { Op } from "sequelize";
-import { CategoriaProduto, Produto, ProdutoCustoHistorico, Usuario } from "../models/index.js";
+import { CategoriaProduto, Produto, ProdutoCustoHistorico, SubcategoriaProduto, Usuario } from "../models/index.js";
 import { sequelize } from "../database/connection.js";
 import { gerarSkuProduto } from "../utils/skuProduto.js";
 import { registrarTrocaCustoProduto } from "../services/custoProdutoService.js";
@@ -16,14 +16,37 @@ const normalizarCusto = (valor) => {
   return Number(numero.toFixed(2));
 };
 
+// Subcategoria escolhida no produto: vazia = sem subcategoria; senão precisa
+// estar cadastrada dentro da categoria do produto. Devolve o nome cadastrado.
+const resolverSubcategoria = async (categoria, subcategoria) => {
+  const nome = String(subcategoria ?? "").trim();
+  if (!nome) return { nome: null };
+  const cat = String(categoria ?? "").trim();
+  const erro = { erro: `A subcategoria "${nome}" não é da categoria "${cat || "(sem categoria)"}". Escolha outra ou cadastre em Subcategorias.` };
+  if (!cat) return erro;
+  const categoriaCadastrada = await CategoriaProduto.findOne({
+    where: sequelize.where(sequelize.fn("lower", sequelize.col("nome")), cat.toLowerCase()),
+  });
+  if (!categoriaCadastrada) return erro;
+  const encontrada = await SubcategoriaProduto.findOne({
+    where: {
+      [Op.and]: [{ categoriaId: categoriaCadastrada.id }, sequelize.where(sequelize.fn("lower", sequelize.col("nome")), nome.toLowerCase())],
+    },
+  });
+  return encontrada ? { nome: encontrada.nome } : erro;
+};
+
 // US06 - Listar produtos
 export const listarProdutos = async (req, res) => {
   try {
-    const { categoria, incluirInativos } = req.query;
+    const { categoria, subcategoria, incluirInativos } = req.query;
     const where = {};
 
     if (categoria) {
       where.categoria = categoria;
+    }
+    if (subcategoria) {
+      where.subcategoria = subcategoria;
     }
 
     // Por padrão, só mostra produtos ativos
@@ -74,6 +97,7 @@ export const criarProduto = async (req, res) => {
       nome,
       descricao,
       categoria,
+      subcategoria,
       tamanho,
       emoji,
       preco,
@@ -88,6 +112,9 @@ export const criarProduto = async (req, res) => {
     if (Number.isNaN(custoNormalizado)) {
       return res.status(400).json({ error: "Custo unitário inválido" });
     }
+
+    const sub = await resolverSubcategoria(categoria, subcategoria);
+    if (sub.erro) return res.status(400).json({ error: sub.erro });
 
     if (!nome || !String(nome).trim()) {
       return res.status(400).json({ error: "Nome do produto é obrigatório" });
@@ -107,6 +134,7 @@ export const criarProduto = async (req, res) => {
           nome,
           descricao,
           categoria,
+          subcategoria: sub.nome,
           tamanho,
           emoji,
           preco,
@@ -149,6 +177,7 @@ export const atualizarProduto = async (req, res) => {
       nome,
       descricao,
       categoria,
+      subcategoria,
       tamanho,
       emoji,
       preco,
@@ -164,6 +193,18 @@ export const atualizarProduto = async (req, res) => {
       return res.status(400).json({ error: "Custo unitário inválido" });
     }
 
+    // Subcategoria: a enviada precisa ser da categoria; sem enviar, a atual
+    // fica (ou sai, se a categoria mudou e ela não é da nova)
+    const categoriaFinal = categoria ?? produto.categoria;
+    let subcategoriaFinal = null;
+    if (subcategoria !== undefined) {
+      const sub = await resolverSubcategoria(categoriaFinal, subcategoria);
+      if (sub.erro) return res.status(400).json({ error: sub.erro });
+      subcategoriaFinal = sub.nome;
+    } else if (produto.subcategoria) {
+      const sub = await resolverSubcategoria(categoriaFinal, produto.subcategoria);
+      subcategoriaFinal = sub.erro ? null : sub.nome;
+    }
 
     if (nome !== undefined && nome !== null) {
       if (!String(nome).trim()) {
@@ -187,7 +228,8 @@ export const atualizarProduto = async (req, res) => {
     await produto.update({
       nome: nome ?? produto.nome,
       descricao: descricao ?? produto.descricao,
-      categoria: categoria ?? produto.categoria,
+      categoria: categoriaFinal,
+      subcategoria: subcategoriaFinal,
       tamanho: tamanho ?? produto.tamanho,
       emoji: emoji ?? produto.emoji,
       preco: preco ?? produto.preco,
@@ -350,10 +392,139 @@ export const excluirCategoria = async (req, res) => {
     if (usando) {
       return res.status(400).json({ error: `${usando} produto(s) usam essa categoria. Troque a categoria deles antes de excluir.` });
     }
+    await SubcategoriaProduto.destroy({ where: { categoriaId: categoria.id } });
     await categoria.destroy();
     res.json({ ok: true });
   } catch (error) {
     console.error("Erro ao excluir categoria:", error);
     res.status(500).json({ error: "Erro ao excluir categoria" });
+  }
+};
+
+// ---------- Subcategorias (dentro de cada categoria) ----------
+const lowerTrim = (coluna) => sequelize.fn("lower", sequelize.fn("trim", sequelize.col(coluna)));
+const produtosDaSubcategoria = (categoriaNome, subNome) => ({
+  [Op.and]: [
+    sequelize.where(lowerTrim("categoria"), categoriaNome.trim().toLowerCase()),
+    sequelize.where(lowerTrim("subcategoria"), subNome.trim().toLowerCase()),
+  ],
+});
+
+// Lista simples (formulário do produto e filtro): [{ id, nome, categoria }]
+export const listarSubcategorias = async (req, res) => {
+  try {
+    const subs = await SubcategoriaProduto.findAll({
+      include: [{ model: CategoriaProduto, as: "categoria", attributes: ["nome"] }],
+      order: [["nome", "ASC"]],
+    });
+    res.json(subs.map((s) => ({ id: s.id, nome: s.nome, categoria: s.categoria?.nome || null })));
+  } catch (error) {
+    console.error("Erro ao listar subcategorias:", error);
+    res.status(500).json({ error: "Erro ao listar subcategorias" });
+  }
+};
+
+// Cadastro: com quantos produtos usam cada uma
+export const listarCadastroSubcategorias = async (req, res) => {
+  try {
+    const [subs, contagem] = await Promise.all([
+      SubcategoriaProduto.findAll({
+        include: [{ model: CategoriaProduto, as: "categoria", attributes: ["id", "nome"] }],
+        order: [["nome", "ASC"]],
+      }),
+      Produto.findAll({
+        attributes: ["categoria", "subcategoria", [sequelize.fn("COUNT", sequelize.col("id")), "total"]],
+        where: { subcategoria: { [Op.ne]: null } },
+        group: ["categoria", "subcategoria"],
+        raw: true,
+      }),
+    ]);
+    const chave = (c, s) => `${String(c || "").trim().toLowerCase()}|${String(s || "").trim().toLowerCase()}`;
+    const porChave = new Map(contagem.map((c) => [chave(c.categoria, c.subcategoria), Number(c.total)]));
+    res.json(
+      subs.map((s) => ({
+        id: s.id,
+        nome: s.nome,
+        categoriaId: s.categoriaId,
+        categoria: s.categoria?.nome || null,
+        produtos: porChave.get(chave(s.categoria?.nome, s.nome)) || 0,
+      })),
+    );
+  } catch (error) {
+    console.error("Erro ao listar subcategorias:", error);
+    res.status(500).json({ error: "Erro ao listar subcategorias" });
+  }
+};
+
+const subcategoriaRepetida = (categoriaId, nome, ignorarId) =>
+  SubcategoriaProduto.findOne({
+    where: {
+      [Op.and]: [
+        { categoriaId },
+        sequelize.where(sequelize.fn("lower", sequelize.col("nome")), nome.toLowerCase()),
+        ...(ignorarId ? [{ id: { [Op.ne]: ignorarId } }] : []),
+      ],
+    },
+  });
+
+export const criarSubcategoria = async (req, res) => {
+  try {
+    const categoria = await CategoriaProduto.findByPk(req.body.categoriaId || null).catch(() => null);
+    if (!categoria) return res.status(400).json({ error: "Escolha a categoria." });
+    const nome = nomeDaCategoria(req.body.nome);
+    if (nome.length < 2) return res.status(400).json({ error: "Escreva o nome da subcategoria." });
+    if (await subcategoriaRepetida(categoria.id, nome)) {
+      return res.status(400).json({ error: `Já existe a subcategoria "${nome}" em ${categoria.nome}.` });
+    }
+    const sub = await SubcategoriaProduto.create({ categoriaId: categoria.id, nome });
+    res.status(201).json({ id: sub.id, nome: sub.nome, categoriaId: categoria.id, categoria: categoria.nome });
+  } catch (error) {
+    console.error("Erro ao criar subcategoria:", error);
+    res.status(500).json({ error: "Erro ao criar subcategoria" });
+  }
+};
+
+// Renomear: os produtos dessa subcategoria passam para o nome novo
+export const renomearSubcategoria = async (req, res) => {
+  try {
+    const sub = await SubcategoriaProduto.findByPk(req.params.id, {
+      include: [{ model: CategoriaProduto, as: "categoria", attributes: ["nome"] }],
+    });
+    if (!sub) return res.status(404).json({ error: "Subcategoria não encontrada" });
+    const nome = nomeDaCategoria(req.body.nome);
+    if (nome.length < 2) return res.status(400).json({ error: "Escreva o nome da subcategoria." });
+    if (await subcategoriaRepetida(sub.categoriaId, nome, sub.id)) {
+      return res.status(400).json({ error: `Já existe a subcategoria "${nome}" nessa categoria.` });
+    }
+    const antigo = sub.nome;
+    await sequelize.transaction(async (transaction) => {
+      await sub.update({ nome }, { transaction });
+      if (sub.categoria?.nome) {
+        await Produto.update({ subcategoria: nome }, { where: produtosDaSubcategoria(sub.categoria.nome, antigo), transaction });
+      }
+    });
+    res.json({ id: sub.id, nome, categoriaId: sub.categoriaId });
+  } catch (error) {
+    console.error("Erro ao renomear subcategoria:", error);
+    res.status(500).json({ error: "Erro ao renomear subcategoria" });
+  }
+};
+
+// Excluir: só se nenhum produto usa
+export const excluirSubcategoria = async (req, res) => {
+  try {
+    const sub = await SubcategoriaProduto.findByPk(req.params.id, {
+      include: [{ model: CategoriaProduto, as: "categoria", attributes: ["nome"] }],
+    });
+    if (!sub) return res.status(404).json({ error: "Subcategoria não encontrada" });
+    const usando = sub.categoria?.nome ? await Produto.count({ where: produtosDaSubcategoria(sub.categoria.nome, sub.nome) }) : 0;
+    if (usando) {
+      return res.status(400).json({ error: `${usando} produto(s) usam essa subcategoria. Troque a subcategoria deles antes de excluir.` });
+    }
+    await sub.destroy();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Erro ao excluir subcategoria:", error);
+    res.status(500).json({ error: "Erro ao excluir subcategoria" });
   }
 };

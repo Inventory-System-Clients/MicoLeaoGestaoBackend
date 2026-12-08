@@ -10,6 +10,11 @@ import {
   criarCategoria,
   renomearCategoria,
   excluirCategoria,
+  listarSubcategorias,
+  listarCadastroSubcategorias,
+  criarSubcategoria,
+  renomearSubcategoria,
+  excluirSubcategoria,
 } from "../controllers/produtoController.js";
 import {
   autenticar,
@@ -26,6 +31,12 @@ router.get("/categorias/cadastro", autenticar, autorizarRole("ADMIN", "FUNCIONAR
 router.post("/categorias", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), criarCategoria);
 router.put("/categorias/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), renomearCategoria);
 router.delete("/categorias/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), excluirCategoria);
+// Subcategorias (dentro de cada categoria; botão na tela de Produtos)
+router.get("/subcategorias", autenticar, listarSubcategorias);
+router.get("/subcategorias/cadastro", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), listarCadastroSubcategorias);
+router.post("/subcategorias", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), criarSubcategoria);
+router.put("/subcategorias/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), renomearSubcategoria);
+router.delete("/subcategorias/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), excluirSubcategoria);
 router.get("/:id", autenticar, obterProduto);
 router.post(
   "/",

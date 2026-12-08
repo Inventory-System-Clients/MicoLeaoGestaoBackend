@@ -33,6 +33,11 @@ const Produto = sequelize.define(
       allowNull: true,
       comment: "Ex: Pelúcia, Boneco, Chaveiro",
     },
+    subcategoria: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+      comment: "Subcategoria (dentro da categoria); opcional",
+    },
     tamanho: {
       type: DataTypes.STRING(20),
       allowNull: true,
