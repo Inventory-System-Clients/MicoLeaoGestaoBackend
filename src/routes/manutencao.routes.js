@@ -26,6 +26,7 @@ import {
   adicionarPecaNecessariaManutencao,
   removerPecaNecessariaManutencao,
   pedirCompraPecaManutencao,
+  excluirManutencao,
 } from "../controllers/manutencaoController.js";
 import {
   autenticar,
@@ -93,6 +94,8 @@ router.post(
 );
 // Editar (quem abriu, antes de aceitar; gestão) e juntar outra ocorrência
 router.put("/:id", registrarLog("EDITAR_MANUTENCAO", "Manutencao"), editarManutencao);
+// Excluir (Admin/Dev): desfaz peças, gastos e tarefas ligadas
+router.delete("/:id", autorizarRole("ADMIN"), registrarLog("EXCLUIR_MANUTENCAO", "Manutencao"), excluirManutencao);
 router.post("/:id/ocorrencias", registrarLog("OCORRENCIA_MANUTENCAO", "Manutencao"), adicionarOcorrenciaManutencao);
 // Chefe do setor escolhe quem faz
 router.post("/:id/designar", registrarLog("DESIGNAR_MANUTENCAO", "Manutencao"), designarManutencao);

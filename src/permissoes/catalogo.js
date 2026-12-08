@@ -954,6 +954,12 @@ export const CATALOGO = [
         telas: ["/manutencao"],
       },
       {
+        chave: "manutencao.excluir",
+        nome: "Excluir manutenções e corrigir qualquer uma (mesmo finalizada); excluir desfaz peças, gastos e tarefas",
+        rotas: ["DELETE /api/manutencoes/:id"],
+        requer: ["manutencao.ver"],
+      },
+      {
         chave: "manutencao.criar",
         nome: "Solicitar manutenção, juntar ocorrência numa aberta e editar a sua (Cadastro/admin já mandam para um setor ou pessoa)",
         rotas: [

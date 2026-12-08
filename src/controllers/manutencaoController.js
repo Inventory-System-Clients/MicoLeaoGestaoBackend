@@ -14,6 +14,7 @@ import {
   Peca,
   SugestaoCompra,
   SugestaoCompraItem,
+  Tarefa,
   Usuario,
   UsuarioLoja,
 } from "../models/index.js";
@@ -771,9 +772,12 @@ const acoesDaManutencao = (manutencao, usuario, lojas) => {
     podeAceitar,
     podeDesignar: ["PENDENTE", "AGUARDANDO"].includes(manutencao.status) && chefe,
     podeOcorrencia: emAndamento && (gestao || envolvido || naMinhaLoja),
+    // Admin/Dev (ou quem tem "manutencao.excluir") corrige em qualquer status
     podeEditar:
-      !["FINALIZADA", "RECUSADA"].includes(manutencao.status) &&
-      (gestao || (manutencao.criadoPorId === usuario.id && ["SOLICITADA", "PENDENTE"].includes(manutencao.status))),
+      temAcao(usuario, "manutencao.excluir") ||
+      (!["FINALIZADA", "RECUSADA"].includes(manutencao.status) &&
+        (gestao || (manutencao.criadoPorId === usuario.id && ["SOLICITADA", "PENDENTE"].includes(manutencao.status)))),
+    podeExcluir: temAcao(usuario, "manutencao.excluir"),
     podePecas:
       emAndamento &&
       manutencao.status !== "SOLICITADA" &&
@@ -1852,3 +1856,61 @@ export const pedirCompraPecaManutencao = executarAcao("pedir compra de peça na"
     ),
   };
 });
+
+// Excluir manutenção (Admin/Dev ou quem tem "manutencao.excluir"): desfaz o
+// que ela fez — peças usadas voltam para o carrinho de quem usou, peças
+// quebradas saem da conta da peça, gastos lançados por ela saem da loja,
+// tarefas da agenda ligadas a ela somem e o status da máquina é refeito.
+// Pedido de compra de peça feito por ela continua (é outra coisa).
+export const excluirManutencao = async (req, res) => {
+  if (!temAcao(req.usuario, "manutencao.excluir")) {
+    return res.status(403).json({ error: "Só o administrador pode excluir manutenções." });
+  }
+  const transaction = await sequelize.transaction();
+  try {
+    const manutencao = await Manutencao.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!manutencao) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Manutenção não encontrada" });
+    }
+    const usadas = await ManutencaoPeca.findAll({ where: { manutencaoId: manutencao.id }, transaction });
+    for (const uso of usadas) {
+      if (!uso.usuarioId || !uso.pecaId) continue;
+      const [estoque] = await EstoquePecaFuncionario.findOrCreate({
+        where: { funcionarioId: uso.usuarioId, pecaId: uso.pecaId },
+        defaults: { funcionarioId: uso.usuarioId, pecaId: uso.pecaId, quantidade: 0 },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      await estoque.update({ quantidade: (estoque.quantidade || 0) + (uso.quantidade || 0) }, { transaction });
+    }
+    const quebradas = await ManutencaoPecaQuebrada.findAll({ where: { manutencaoId: manutencao.id }, transaction });
+    for (const quebra of quebradas) {
+      const peca = await Peca.findByPk(quebra.pecaId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (peca) {
+        await peca.update(
+          { quantidadeQuebrada: Math.max(0, (peca.quantidadeQuebrada || 0) - (quebra.quantidade || 0)) },
+          { transaction },
+        );
+      }
+    }
+    const gastos = await GastoVariavel.destroy({
+      where: { observacao: { [Op.like]: `Gerado automaticamente pela manutenção ${manutencao.id}%` } },
+      transaction,
+    });
+    await Tarefa.destroy({ where: { origem: `MANUTENCAO:${manutencao.id}` }, transaction });
+    const maquinas = maquinasDaManutencao(manutencao);
+    await manutencao.destroy({ transaction }); // peças usadas/quebradas e vínculos saem junto (cascade)
+    for (const maquinaId of new Set(maquinas)) await sincronizarStatusMaquina(maquinaId, transaction);
+    await transaction.commit();
+    res.locals.entityId = manutencao.id;
+    res.json({
+      ok: true,
+      desfeito: { pecasDevolvidas: usadas.length, pecasQuebradas: quebradas.length, gastos },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Erro ao excluir manutenção:", error);
+    res.status(500).json({ error: "Erro ao excluir a manutenção" });
+  }
+};
