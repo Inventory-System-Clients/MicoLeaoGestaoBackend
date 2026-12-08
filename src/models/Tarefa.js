@@ -41,7 +41,7 @@ const Tarefa = sequelize.define(
       allowNull: false,
       defaultValue: "LIVRE",
       comment:
-        "LIVRE | TRANSFERIR_MAQUINA | STATUS_MAQUINA | PRECO_MAQUINA | PAGAR_CONTA | TROCAR_EXTINTOR | RENOVAR_CONTRATO",
+        "LIVRE | VISITAR_LOJA | IR_LOCAL | TRANSFERIR_MAQUINA | STATUS_MAQUINA | PRECO_MAQUINA | PAGAR_CONTA | TROCAR_EXTINTOR | RENOVAR_CONTRATO",
     },
     // Parâmetros da ação (maquinaId, lojaDestinoId, contaPagarId...)
     dados: {

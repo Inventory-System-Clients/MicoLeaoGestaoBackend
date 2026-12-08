@@ -27,6 +27,23 @@ export const hojeBrasilia = () =>
   new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
+// Link do Google Maps: confere o domínio de verdade (google.com/maps,
+// google.com.br/maps, maps.google.com, maps.app.goo.gl, goo.gl/maps)
+const ehLinkGoogleMaps = (texto) => {
+  let url;
+  try {
+    url = new URL(texto);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  const google = /^(www\.)?google\.(com|[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2})$/.test(host);
+  if (google) return url.pathname.startsWith("/maps");
+  if (/^maps\.google\.(com|[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2})$/.test(host)) return true;
+  if (host === "maps.app.goo.gl") return true;
+  return host === "goo.gl" && url.pathname.startsWith("/maps");
+};
 const reais = (valor) =>
   Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBr = (data) => (data ? String(data).slice(0, 10).split("-").reverse().join("/") : "");
@@ -108,6 +125,30 @@ export const ACOES_TAREFA = {
       await tarefa.update({ visita });
       const loja = await Loja.findByPk(tarefa.lojaId, { attributes: ["nome"] });
       return { mensagem: `Visita em ${loja?.nome || "loja"} concluída.` };
+    },
+  },
+
+  // Ir até um lugar que não é loja (fornecedor, banco, depósito...). Guarda o
+  // endereço e/ou o link do Google Maps; na agenda vira o botão "Abrir no
+  // Maps" com a rota até lá. "Feito" só conclui.
+  IR_LOCAL: {
+    nome: "Ir até um lugar",
+    async preparar({ local, endereco, linkMapa }) {
+      const nomeLocal = String(local || "").trim().slice(0, 120);
+      const enderecoLimpo = String(endereco || "").trim().slice(0, 300);
+      const link = String(linkMapa || "").trim().slice(0, 1000);
+      if (link && !ehLinkGoogleMaps(link)) {
+        throw erroTarefa(400, "O link tem que ser do Google Maps (no Maps: Compartilhar → Copiar link).");
+      }
+      if (!enderecoLimpo && !link) throw erroTarefa(400, "Informe o endereço ou cole o link do Google Maps.");
+      return {
+        dados: { local: nomeLocal || null, endereco: enderecoLimpo || null, linkMapa: link || null },
+        lojaId: null,
+        titulo: `Ir até ${nomeLocal || enderecoLimpo || "o lugar marcado no mapa"}`,
+      };
+    },
+    async executar() {
+      return null;
     },
   },
 

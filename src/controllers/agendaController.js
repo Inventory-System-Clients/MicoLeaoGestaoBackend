@@ -170,8 +170,11 @@ const formatarRepeticao = (repeticao) => ({
 
 const lerRepeticao = async (body, usuario) => {
   const tipo = body.tipo || "LIVRE";
-  // Repetição: tarefa livre ou visita (as ações mudam a máquina/conta, não repetem)
-  if (!["LIVRE", "VISITAR_LOJA"].includes(tipo)) throw erroTarefa(400, "Só tarefa livre ou visita podem se repetir.");
+  // Repetição: tarefa livre, visita ou ida a um lugar (as ações mudam a
+  // máquina/conta, não repetem)
+  if (!["LIVRE", "VISITAR_LOJA", "IR_LOCAL"].includes(tipo)) {
+    throw erroTarefa(400, "Só tarefa livre, visita ou ida a um lugar podem se repetir.");
+  }
   const acao = ACOES_TAREFA[tipo];
   if (acao.rota && !podeUsarRota(usuario, acao.rota)) throw erroTarefa(403, `Você não tem acesso a "${acao.nome}".`);
   const preparada = await acao.preparar(body.dados || {});
