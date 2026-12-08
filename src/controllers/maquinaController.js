@@ -80,8 +80,13 @@ const normalizarCamposGeradora = ({
   categoriaGeradora,
   telemetria,
   nome,
-  jogadasBoasPorPelucia,
+  jogadasBoasPorPelucia: jogadasInformadas,
 }) => {
+  // Jogadas por prêmio é número inteiro (ex.: 21); vazio/0 = sem valor
+  const jogadasBoasPorPelucia =
+    jogadasInformadas === null || jogadasInformadas === undefined || jogadasInformadas === ""
+      ? null
+      : Math.round(Number(jogadasInformadas)) || null;
   if (!geradoraReceita) {
     return {
       categoriaGeradora: null,
