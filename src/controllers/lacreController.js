@@ -143,30 +143,6 @@ export const alertasLacresEmTransito = async (req, res) => {
   }
 };
 
-export const listarLacresDivergentes = async (req, res) => {
-  try {
-    const lacres = await Lacre.findAll({
-      where: { status: "DIVERGENTE" },
-      include: [
-        {
-          model: Envio,
-          as: "envio",
-          include: [
-            { model: Loja, as: "lojaDestino", attributes: ["id", "nome"] },
-          ],
-        },
-        { model: Usuario, as: "conferidoPor", attributes: ["id", "nome"] },
-      ],
-      order: [["conferidoEm", "DESC"]],
-    });
-
-    res.json(lacres);
-  } catch (error) {
-    console.error("Erro ao listar lacres divergentes:", error);
-    res.status(500).json({ error: "Erro ao listar lacres divergentes" });
-  }
-};
-
 export const conferirLacre = async (req, res) => {
   const transaction = await sequelize.transaction();
 
@@ -278,97 +254,5 @@ export const conferirLacre = async (req, res) => {
     await transaction.rollback();
     console.error("Erro ao conferir lacre:", error);
     res.status(500).json({ error: "Erro ao conferir lacre" });
-  }
-};
-
-export const resolverLacreDivergente = async (req, res) => {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const lacre = await Lacre.findByPk(req.params.id, {
-      include: [
-        { model: Envio, as: "envio" },
-        { model: ItemLacre, as: "itens" },
-      ],
-      transaction,
-    });
-
-    if (!lacre) {
-      await transaction.rollback();
-      return res.status(404).json({ error: "Lacre não encontrado" });
-    }
-
-    if (lacre.status !== "DIVERGENTE") {
-      await transaction.rollback();
-      return res
-        .status(400)
-        .json({ error: "Só é possível resolver um lacre divergente" });
-    }
-
-    for (const item of lacre.itens) {
-      const [estoque] = await EstoqueLoja.findOrCreate({
-        where: {
-          lojaId: lacre.envio.lojaDestinoId,
-          produtoId: item.produtoId,
-        },
-        defaults: { quantidade: 0 },
-        transaction,
-      });
-
-      await estoque.update(
-        { quantidade: Number(estoque.quantidade || 0) + item.quantidade },
-        { transaction },
-      );
-    }
-
-    await lacre.update(
-      {
-        status: "CONFERIDO",
-      },
-      { transaction },
-    );
-
-    await transaction.commit();
-
-    const lacreResolvido = await Lacre.findByPk(lacre.id, {
-      include: [
-        { model: Envio, as: "envio" },
-        { model: ItemLacre, as: "itens" },
-      ],
-    });
-
-    res.json(lacreResolvido);
-  } catch (error) {
-    await transaction.rollback();
-    console.error("Erro ao resolver lacre divergente:", error);
-    res.status(500).json({ error: "Erro ao resolver lacre divergente" });
-  }
-};
-
-export const reabrirLacre = async (req, res) => {
-  try {
-    const lacre = await Lacre.findByPk(req.params.id);
-
-    if (!lacre) {
-      return res.status(404).json({ error: "Lacre não encontrado" });
-    }
-
-    if (lacre.status !== "DIVERGENTE") {
-      return res
-        .status(400)
-        .json({ error: "Só é possível reabrir um lacre divergente" });
-    }
-
-    await lacre.update({
-      status: "EM_TRANSITO",
-      numeroDigitado: null,
-      conferidoPorId: null,
-      conferidoEm: null,
-    });
-
-    res.json(lacre);
-  } catch (error) {
-    console.error("Erro ao reabrir lacre:", error);
-    res.status(500).json({ error: "Erro ao reabrir lacre" });
   }
 };

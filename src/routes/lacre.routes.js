@@ -2,14 +2,10 @@ import express from "express";
 import {
   alertasLacresEmTransito,
   conferirLacre,
-  listarLacresDivergentes,
   listarLacresPendentes,
-  reabrirLacre,
-  resolverLacreDivergente,
 } from "../controllers/lacreController.js";
 import {
   autenticar,
-  autorizarRole,
   registrarLog,
   requireAdminOuCadastro,
 } from "../middlewares/auth.js";
@@ -18,12 +14,9 @@ const router = express.Router();
 
 router.use(autenticar);
 
+// Não existe mais "Divergente": número errado fica no histórico de tentativas
+// e o lacre continua em trânsito até a pessoa acertar (08/12/2026).
 router.get("/pendentes", listarLacresPendentes);
-router.get(
-  "/divergentes",
-  autorizarRole("ADMIN", "FUNCIONARIO_ESTOQUE", "FUNCIONARIO_CADASTRO"),
-  listarLacresDivergentes,
-);
 router.get(
   "/alertas/em-transito",
   requireAdminOuCadastro,
@@ -33,19 +26,6 @@ router.patch(
   "/:id/conferir",
   registrarLog("CONFERIR_LACRE", "Lacre"),
   conferirLacre,
-);
-router.patch(
-  "/:id/resolver",
-  autorizarRole("ADMIN", "FUNCIONARIO_ESTOQUE", "FUNCIONARIO_CADASTRO"),
-  registrarLog("RESOLVER_LACRE_DIVERGENTE", "Lacre"),
-  resolverLacreDivergente,
-);
-
-router.patch(
-  "/:id/reabrir",
-  autorizarRole("ADMIN", "FUNCIONARIO_ESTOQUE", "FUNCIONARIO_CADASTRO"),
-  registrarLog("REABRIR_LACRE", "Lacre"),
-  reabrirLacre,
 );
 
 export default router;

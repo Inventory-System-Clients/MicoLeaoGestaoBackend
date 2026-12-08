@@ -684,17 +684,6 @@ export const CATALOGO = [
         telas: ["/conferencia-lacre"],
       },
       {
-        chave: "lacres.verDivergentes",
-        nome: "Ver lacres divergentes",
-        rotas: ["GET /api/lacres/divergentes"],
-      },
-      {
-        chave: "lacres.resolver",
-        nome: "Resolver/reabrir divergência de lacre",
-        rotas: ["PATCH /api/lacres/:id/resolver", "PATCH /api/lacres/:id/reabrir"],
-        requer: ["lacres.verDivergentes"],
-      },
-      {
         chave: "lacres.alertasEmTransito",
         nome: "Ver alertas de lacre em trânsito",
         rotas: ["GET /api/lacres/alertas/em-transito"],

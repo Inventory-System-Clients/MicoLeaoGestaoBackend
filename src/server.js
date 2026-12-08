@@ -213,6 +213,28 @@ const startServer = async () => {
         await queryInterface.addColumn("lacres", "tentativas", { type: DataTypes.JSONB, allowNull: false, defaultValue: [] });
         console.log("✅ Coluna tentativas adicionada aos lacres!");
       }
+      // Fim do "Divergente" (08/12/2026): lacre com número errado volta para
+      // "em trânsito" e o número digitado vai para o histórico de tentativas.
+      // Só mexe nos que ainda estão DIVERGENTE, então rodar de novo não faz nada.
+      if (colunasLacres) {
+        const [, migrados] = await sequelize.query(`
+          UPDATE lacres l SET
+            status = 'EM_TRANSITO',
+            tentativas = COALESCE(l.tentativas, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
+              'numeroDigitado', l."numeroDigitado",
+              'usuarioId', l."conferidoPorId",
+              'usuarioNome', (SELECT u.nome FROM usuarios u WHERE u.id = l."conferidoPorId"),
+              'em', l."conferidoEm"
+            )),
+            "numeroDigitado" = NULL,
+            "conferidoPorId" = NULL,
+            "conferidoEm" = NULL,
+            "updatedAt" = NOW()
+          WHERE l.status = 'DIVERGENTE'
+        `);
+        const qtd = Number(migrados?.rowCount ?? migrados ?? 0);
+        if (qtd > 0) console.log(`✅ ${qtd} lacre(s) divergente(s) voltaram para em trânsito com o histórico.`);
+      }
       // Subcategoria do produto (08/12/2026)
       const colunasProdutos = await queryInterface.describeTable("produtos");
       if (!colunasProdutos.subcategoria) {
