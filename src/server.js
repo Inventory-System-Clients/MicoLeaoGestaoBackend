@@ -207,6 +207,12 @@ const startServer = async () => {
         });
         console.log("✅ Coluna chefe_setor adicionada aos usuários!");
       }
+      // Lacre: histórico das tentativas erradas na conferência (08/12/2026)
+      const colunasLacres = await queryInterface.describeTable("lacres").catch(() => null);
+      if (colunasLacres && !colunasLacres.tentativas) {
+        await queryInterface.addColumn("lacres", "tentativas", { type: DataTypes.JSONB, allowNull: false, defaultValue: [] });
+        console.log("✅ Coluna tentativas adicionada aos lacres!");
+      }
       // Subcategoria do produto (08/12/2026)
       const colunasProdutos = await queryInterface.describeTable("produtos");
       if (!colunasProdutos.subcategoria) {

@@ -71,13 +71,19 @@ export const listarEnvios = async (req, res) => {
       where.lojaDestinoId = lojaDestinoId;
     }
 
+    // Só a data (AAAA-MM-DD): o dia inteiro no horário de Brasília (antes,
+    // o "fim" cortava o próprio dia)
     if (dataInicio || dataFim) {
       where.createdAt = {};
       if (dataInicio) {
-        where.createdAt[Op.gte] = new Date(dataInicio);
+        where.createdAt[Op.gte] = DATA_VALIDA.test(dataInicio)
+          ? new Date(`${dataInicio}T00:00:00-03:00`)
+          : new Date(dataInicio);
       }
       if (dataFim) {
-        where.createdAt[Op.lte] = new Date(dataFim);
+        where.createdAt[Op.lte] = DATA_VALIDA.test(dataFim)
+          ? new Date(`${dataFim}T23:59:59.999-03:00`)
+          : new Date(dataFim);
       }
     }
 

@@ -45,6 +45,14 @@ const Lacre = sequelize.define(
       type: DataTypes.DATE,
       allowNull: true,
     },
+    // Conferência: cada número digitado errado fica aqui (o lacre continua
+    // em trânsito e a pessoa tenta de novo quantas vezes precisar)
+    // [{ numeroDigitado, usuarioId, usuarioNome, em }]
+    tentativas: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
+    },
   },
   {
     tableName: "lacres",

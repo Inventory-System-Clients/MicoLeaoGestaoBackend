@@ -121,10 +121,14 @@ export const alertasLacresEmTransito = async (req, res) => {
           transportador: lacre.envio?.transportador?.nome,
           despachadoEm: lacre.envio?.despachadoEm,
           diasEmTransito,
+          tentativasErradas: (lacre.tentativas || []).length,
           mensagem:
-            diasEmTransito !== null
+            (diasEmTransito !== null
               ? `Em trânsito há ${diasEmTransito} dia(s), aguardando conferência`
-              : "Aguardando conferência",
+              : "Aguardando conferência") +
+            ((lacre.tentativas || []).length
+              ? ` · ${(lacre.tentativas || []).length} tentativa(s) com número errado`
+              : ""),
           createdAt: lacre.envio?.despachadoEm,
         };
       })
@@ -209,27 +213,29 @@ export const conferirLacre = async (req, res) => {
 
     const numeroDigitadoNormalizado = String(numeroDigitado).trim();
 
+    // Número errado: não trava o lacre (a pessoa pode ter só digitado
+    // errado). Fica em trânsito, a tentativa vai para o histórico e ela
+    // digita de novo quantas vezes precisar. O número certo não volta na
+    // resposta.
     if (numeroDigitadoNormalizado !== lacre.numero) {
-      await lacre.update(
+      const tentativas = [
+        ...(lacre.tentativas || []),
         {
-          status: "DIVERGENTE",
-          numeroDigitado: numeroDigitadoNormalizado,
-          conferidoPorId: req.usuario.id,
-          conferidoEm: new Date(),
+          numeroDigitado: numeroDigitadoNormalizado.slice(0, 50),
+          usuarioId: req.usuario.id,
+          usuarioNome: req.usuario.nome,
+          em: new Date().toISOString(),
         },
-        { transaction },
-      );
-
+      ];
+      await lacre.update({ tentativas }, { transaction });
       await transaction.commit();
-
-      const lacreDivergente = await Lacre.findByPk(lacre.id, {
-        include: [
-          { model: Envio, as: "envio" },
-          { model: ItemLacre, as: "itens" },
-        ],
+      return res.json({
+        id: lacre.id,
+        status: lacre.status,
+        confere: false,
+        tentativas,
+        mensagem: `O número ${numeroDigitadoNormalizado} não confere com o lacre. Confira e digite de novo.`,
       });
-
-      return res.json(lacreDivergente);
     }
 
     for (const item of lacre.itens) {
