@@ -40,6 +40,12 @@ const ProdutoCustoHistorico = sequelize.define(
       allowNull: true,
       comment: "Quem registrou a troca de valor",
     },
+    // 08/12/2026: custo de antes da troca. Serve para voltar o custo certo
+    // quando a compra é desfeita/excluída e não sobra outra linha no histórico.
+    custoAnterior: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: true,
+    },
   },
   {
     tableName: "produto_custo_historico",

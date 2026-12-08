@@ -219,6 +219,10 @@ export const registrarTrocaCustoProduto = async ({
       vigenteDesde: new Date(),
       usuarioId: usuarioId || null,
       compraId: compraId || null,
+      custoAnterior:
+        custoAnterior === null || custoAnterior === undefined || custoAnterior === ""
+          ? null
+          : Number(Number(custoAnterior).toFixed(2)),
     },
     { transaction },
   );
@@ -233,7 +237,8 @@ export const removerCustosDaCompra = async (compraId, transaction) => {
 
   const linhas = await ProdutoCustoHistorico.findAll({
     where: { compraId },
-    attributes: ["id", "produtoId"],
+    attributes: ["id", "produtoId", "custoAnterior", "vigenteDesde"],
+    order: [["vigenteDesde", "ASC"]],
     raw: true,
     transaction,
   });
@@ -251,6 +256,15 @@ export const removerCustosDaCompra = async (compraId, transaction) => {
     if (ultimoRestante) {
       await Produto.update(
         { custoUnitario: ultimoRestante.custo },
+        { where: { id: produtoId }, transaction },
+      );
+      continue;
+    }
+    // Não sobrou linha: volta o custo de antes desta compra (se guardado)
+    const primeira = linhas.find((linha) => linha.produtoId === produtoId && linha.custoAnterior !== null);
+    if (primeira) {
+      await Produto.update(
+        { custoUnitario: primeira.custoAnterior },
         { where: { id: produtoId }, transaction },
       );
     }

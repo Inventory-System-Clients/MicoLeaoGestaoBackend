@@ -927,6 +927,48 @@ export const conferirRecebimentoCompra = async (req, res) => {
 // devolve a compra pra "Comprado", pronta pra ser conferida de novo.
 // Bloqueia se parte do que entrou já saiu do estoque (não deixa ficar negativo).
 // Quem pode: definido na rota (padrão só Admin; pode ser dado por usuário).
+// Tira do estoque o que a compra já recebeu (itens com quantidadeRecebida).
+// Devolve a mensagem de erro se algo já saiu do estoque (nada é mudado),
+// ou null quando deu certo. Use dentro de uma transação.
+const devolverEstoqueRecebido = async (compra, transaction) => {
+  const recebidos = (compra.itens || []).filter((item) => Number(item.quantidadeRecebida || 0) > 0);
+  if (!recebidos.length) return null;
+  const estoqueCentral = await obterOuCriarEstoqueCentral(transaction);
+
+  // Confere tudo antes de mexer
+  const mudancas = [];
+  for (const item of recebidos) {
+    const quantidadeRecebida = Number(item.quantidadeRecebida || 0);
+    let registroEstoque = null;
+    if (item.produtoId) {
+      registroEstoque = await EstoqueLoja.findOne({
+        where: { lojaId: estoqueCentral.id, produtoId: item.produtoId },
+        transaction,
+      });
+    } else if (item.insumoId) {
+      registroEstoque = await Insumo.findByPk(item.insumoId, { transaction });
+    } else if (item.pecaId) {
+      registroEstoque = await Peca.findByPk(item.pecaId, { transaction });
+    }
+    if (!registroEstoque) {
+      mudancas.push({ item });
+      continue;
+    }
+    const campoQuantidade = item.produtoId ? "quantidade" : "quantidadeEstoque";
+    const quantidadeEmEstoque = Number(registroEstoque[campoQuantidade] || 0);
+    if (quantidadeEmEstoque < quantidadeRecebida) {
+      return `Não dá pra desfazer: "${item.nomeItem}" recebeu ${quantidadeRecebida}, mas só ${quantidadeEmEstoque} continua no estoque (o resto já saiu). Ajuste o estoque antes.`;
+    }
+    mudancas.push({ item, registroEstoque, campoQuantidade, novo: Number((quantidadeEmEstoque - quantidadeRecebida).toFixed(2)) });
+  }
+
+  for (const { item, registroEstoque, campoQuantidade, novo } of mudancas) {
+    if (registroEstoque) await registroEstoque.update({ [campoQuantidade]: novo }, { transaction });
+    await item.update({ quantidadeRecebida: null }, { transaction });
+  }
+  return null;
+};
+
 export const desfazerRecebimentoCompra = async (req, res) => {
   const transaction = await sequelize.transaction();
 
@@ -948,44 +990,10 @@ export const desfazerRecebimentoCompra = async (req, res) => {
         .json({ error: "Só é possível desfazer o recebimento de uma compra recebida" });
     }
 
-    const estoqueCentral = await obterOuCriarEstoqueCentral(transaction);
-
-    for (const item of compra.itens) {
-      const quantidadeRecebida = Number(item.quantidadeRecebida || 0);
-      if (quantidadeRecebida <= 0) continue;
-
-      let registroEstoque = null;
-      if (item.produtoId) {
-        registroEstoque = await EstoqueLoja.findOne({
-          where: { lojaId: estoqueCentral.id, produtoId: item.produtoId },
-          transaction,
-        });
-      } else if (item.insumoId) {
-        registroEstoque = await Insumo.findByPk(item.insumoId, { transaction });
-      } else if (item.pecaId) {
-        registroEstoque = await Peca.findByPk(item.pecaId, { transaction });
-      }
-      if (!registroEstoque) continue;
-
-      const campoQuantidade = item.produtoId ? "quantidade" : "quantidadeEstoque";
-      const quantidadeEmEstoque = Number(registroEstoque[campoQuantidade] || 0);
-
-      if (quantidadeEmEstoque < quantidadeRecebida) {
-        await transaction.rollback();
-        return res.status(400).json({
-          error: `Não dá pra desfazer: "${item.nomeItem}" recebeu ${quantidadeRecebida}, mas só ${quantidadeEmEstoque} continua no estoque (o resto já saiu). Ajuste o estoque antes.`,
-        });
-      }
-
-      await registroEstoque.update(
-        {
-          [campoQuantidade]: Number(
-            (quantidadeEmEstoque - quantidadeRecebida).toFixed(2),
-          ),
-        },
-        { transaction },
-      );
-      await item.update({ quantidadeRecebida: null }, { transaction });
+    const erroEstoque = await devolverEstoqueRecebido(compra, transaction);
+    if (erroEstoque) {
+      await transaction.rollback();
+      return res.status(400).json({ error: erroEstoque });
     }
 
     await removerCustosDaCompra(compra.id, transaction);
@@ -1012,31 +1020,70 @@ export const desfazerRecebimentoCompra = async (req, res) => {
   }
 };
 
+// Excluir compra.
+// - Ainda pesquisando (sem contas): quem tem "Excluir compra".
+// - Já comprada/recebida: só Admin/Dev (ou "compras.excluirComprada"), e
+//   desfaz tudo o que ela gerou: tira do estoque o que foi recebido, volta o
+//   custo dos produtos, apaga as contas a pagar (nenhuma pode estar paga) e
+//   a sugestão de compra que virou este pedido volta para pendente.
 export const deletarCompra = async (req, res) => {
+  const transaction = await sequelize.transaction();
   try {
-    const compra = await Compra.findByPk(req.params.id);
+    const compra = await Compra.findByPk(req.params.id, {
+      include: [{ model: CompraItem, as: "itens" }],
+      transaction,
+    });
 
     if (!compra) {
+      await transaction.rollback();
       return res.status(404).json({ error: "Compra não encontrada" });
     }
 
-    if (!["PESQUISANDO"].includes(compra.status)) {
-      return res.status(400).json({
-        error: "Só é possível excluir compras que ainda não foram compradas",
+    const contas = await ContaPagar.findAll({ where: { compraId: compra.id }, transaction });
+    const simples = compra.status === "PESQUISANDO" && contas.length === 0;
+    if (!simples && !temAcao(req.usuario, "compras.excluirComprada")) {
+      await transaction.rollback();
+      return res.status(403).json({
+        error: "Esta compra já foi comprada (ou tem contas a pagar): só o Admin ou o Desenvolvedor pode excluir.",
       });
     }
 
-    const contasVinculadas = await ContaPagar.count({ where: { compraId: compra.id } });
-    if (contasVinculadas > 0) {
+    const pagas = contas.filter((conta) => conta.status === "PAGA");
+    if (pagas.length) {
+      await transaction.rollback();
       return res.status(400).json({
-        error: "Não é possível excluir um pedido que já tem contas a pagar geradas",
+        error: `Esta compra tem ${pagas.length} conta(s) a pagar já paga(s). Desfaça o pagamento em Contas a pagar antes de excluir.`,
       });
     }
 
-    await compra.destroy();
+    const itensRecebidos = compra.itens.filter((item) => Number(item.quantidadeRecebida || 0) > 0).length;
+    const erroEstoque = await devolverEstoqueRecebido(compra, transaction);
+    if (erroEstoque) {
+      await transaction.rollback();
+      return res.status(400).json({ error: erroEstoque.replace("Não dá pra desfazer", "Não dá pra excluir") });
+    }
+
+    const desfeito = [];
+    if (itensRecebidos) desfeito.push(`${itensRecebidos} item(ns) recebido(s) saíram do estoque`);
+    await removerCustosDaCompra(compra.id, transaction);
+    if (contas.length) {
+      await ContaPagar.destroy({ where: { compraId: compra.id }, transaction });
+      desfeito.push(`${contas.length} conta(s) a pagar apagada(s)`);
+    }
+    const [sugestoes] = await SugestaoCompra.update(
+      { status: "PENDENTE", compraGeradaId: null, respondidoPorId: null, respondidoEm: null },
+      { where: { compraGeradaId: compra.id }, transaction },
+    );
+    if (sugestoes) desfeito.push(`${sugestoes} sugestão(ões) de compra voltaram para pendente`);
+
+    await compra.destroy({ transaction });
+    await transaction.commit();
     res.locals.entityId = req.params.id;
-    res.json({ message: "Compra excluída com sucesso" });
+    res.json({
+      message: ["Compra excluída", ...desfeito].join(". ") + ".",
+    });
   } catch (error) {
+    await transaction.rollback();
     console.error("Erro ao excluir compra:", error);
     res.status(500).json({ error: "Erro ao excluir compra" });
   }

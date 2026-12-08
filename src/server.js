@@ -235,6 +235,13 @@ const startServer = async () => {
         const qtd = Number(migrados?.rowCount ?? migrados ?? 0);
         if (qtd > 0) console.log(`✅ ${qtd} lacre(s) divergente(s) voltaram para em trânsito com o histórico.`);
       }
+      // Custo anterior no histórico de custo (08/12/2026): excluir/desfazer
+      // compra volta o custo certo mesmo sem outra linha no histórico
+      const colunasCustoHist = await queryInterface.describeTable("produto_custo_historico").catch(() => null);
+      if (colunasCustoHist && !colunasCustoHist.custoAnterior) {
+        await queryInterface.addColumn("produto_custo_historico", "custoAnterior", { type: DataTypes.DECIMAL(10, 2), allowNull: true });
+        console.log("✅ Coluna custoAnterior adicionada ao histórico de custo!");
+      }
       // Subcategoria do produto (08/12/2026)
       const colunasProdutos = await queryInterface.describeTable("produtos");
       if (!colunasProdutos.subcategoria) {

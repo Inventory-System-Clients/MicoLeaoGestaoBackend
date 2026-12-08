@@ -755,6 +755,14 @@ export const CATALOGO = [
         perfisPadrao: ["FUNCIONARIO", "FUNCIONARIO_CADASTRO"],
       },
       {
+        // 08/12/2026: excluir compra já comprada/recebida desfaz estoque,
+        // custo, contas a pagar e sugestão. Padrão: só Admin/Dev.
+        chave: "compras.excluirComprada",
+        nome: "Excluir compra já comprada ou recebida (desfaz estoque, custo e contas)",
+        capacidade: true,
+        perfisPadrao: [],
+      },
+      {
         chave: "compras.aceitarSugestao",
         nome: "Aceitar sugestão de compra ao lançar a compra",
         capacidade: true,
