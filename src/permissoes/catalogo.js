@@ -478,6 +478,21 @@ export const CATALOGO = [
         ],
       },
       {
+        chave: "dinheiro.editar",
+        nome: "Editar registro de dinheiro (valores contados, fichas, quem conferiu)",
+        rotas: ["PUT /api/registro-dinheiro/:id"],
+        requer: ["dinheiro.ver"],
+      },
+      {
+        chave: "dinheiro.excluir",
+        nome: "Excluir registro de dinheiro (malotes voltam, gastos lançados junto saem)",
+        rotas: [
+          "GET /api/registro-dinheiro/:id/exclusao",
+          "DELETE /api/registro-dinheiro/:id",
+        ],
+        requer: ["dinheiro.ver"],
+      },
+      {
         chave: "dinheiro.verAlertasBlink",
         nome: "Ver alertas Blink",
         rotas: [

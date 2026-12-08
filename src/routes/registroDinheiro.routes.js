@@ -1,6 +1,6 @@
 import express from "express";
 import registroDinheiroController from "../controllers/registroDinheiroController.js";
-import { autenticar, requireAdmin } from "../middlewares/auth.js";
+import { autenticar, requireAdmin, autorizarRole } from "../middlewares/auth.js";
 const router = express.Router();
 
 router.use(autenticar);
@@ -53,5 +53,11 @@ router.patch(
   requireAdmin,
   registroDinheiroController.resolverAlertaFichasBlink,
 );
+
+// Editar e excluir: só Admin/Dev (ou quem ganhou a permissão em Perfis/Acessos).
+// O log vai pelo próprio controller (id do registro é inteiro).
+router.get("/:id/exclusao", autorizarRole("ADMIN"), registroDinheiroController.previaExclusao);
+router.put("/:id", autorizarRole("ADMIN"), registroDinheiroController.editar);
+router.delete("/:id", autorizarRole("ADMIN"), registroDinheiroController.excluir);
 
 export default router;

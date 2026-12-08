@@ -8,6 +8,9 @@ import {
   Maquina,
   Loja,
   Usuario,
+  Malote,
+  FechamentoMensalRelatorio,
+  LogAtividade,
 } from "../models/index.js";
 import { calcularGastoFixoProporcionalPeriodo } from "../services/gastoFixoService.js";
 import { vincularMalotesAoRegistro } from "./maloteController.js";
@@ -218,7 +221,291 @@ const includeRegistro = [
   },
 ];
 
+// --- Editar / excluir (Admin/Dev ou quem ganhou a permissão) ---
+
+// Dia (AAAA-MM-DD) do início/fim do registro. Eles são gravados como
+// "dia T00:00:00" e "dia T23:59:59" no fuso do servidor (UTC no Render,
+// Brasília no teste local); andar 6h para dentro do dia acerta nos dois.
+const SEIS_HORAS = 6 * 60 * 60 * 1000;
+const diaDoInicio = (valor) => new Date(new Date(valor).getTime() + SEIS_HORAS).toISOString().slice(0, 10);
+const diaDoFim = (valor) => new Date(new Date(valor).getTime() - SEIS_HORAS).toISOString().slice(0, 10);
+
+// Relatório mensal já fechado (Relatórios → Fechar mês) guarda os valores do
+// mês. Mexer num registro desse mês deixaria o fechamento diferente do
+// relatório, então editar/excluir é recusado.
+const fechamentoQueTrava = async (registro, transaction) => {
+  const fechamento = await FechamentoMensalRelatorio.findOne({
+    where: {
+      lojaId: registro.lojaId,
+      dataInicio: { [Op.lte]: diaDoFim(registro.fim) },
+      dataFim: { [Op.gte]: diaDoInicio(registro.inicio) },
+    },
+    order: [["dataInicio", "ASC"]],
+    transaction,
+  });
+  if (!fechamento) return null;
+  const mes = `${String(fechamento.mes).padStart(2, "0")}/${fechamento.ano}`;
+  return `O mês ${mes} desta loja já foi fechado no relatório mensal, e o fechamento guardou os valores deste registro. Mexer nele agora deixaria o fechamento diferente do relatório.`;
+};
+
+const registrarLogDinheiro = (req, acao, detalhes) =>
+  LogAtividade.create({
+    usuarioId: req.usuario?.id,
+    acao,
+    entidade: "RegistroDinheiro",
+    entidadeId: null, // id do registro é inteiro; vai nos detalhes
+    detalhes,
+    ipAddress: req.ip,
+    userAgent: req.get("user-agent"),
+  }).catch((err) => console.error("Erro ao criar log:", err));
+
+const erroHttp = (status, mensagem) => Object.assign(new Error(mensagem), { status });
+
 const registroDinheiroController = {
+  // PUT /registro-dinheiro/:id — corrige os valores contados. Loja, máquina e
+  // período não mudam (o valor esperado e os gastos do período dependem
+  // deles): para isso, exclua e registre de novo.
+  async editar(req, res) {
+    const transaction = await sequelize.transaction();
+    try {
+      const registro = await RegistroDinheiro.findByPk(req.params.id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!registro) throw erroHttp(404, "Registro não encontrado.");
+
+      const trava = await fechamentoQueTrava(registro, transaction);
+      if (trava) throw erroHttp(400, `Não dá para editar. ${trava}`);
+
+      const b = req.body || {};
+      const tem = (campo) => Object.prototype.hasOwnProperty.call(b, campo);
+      const lerValor = (campo) => {
+        if (!tem(campo)) return Number(registro[campo] || 0);
+        const v = b[campo];
+        if (v === null || v === "") return 0;
+        const n = typeof v === "number" ? v : normalizarValorMonetario(v);
+        if (!Number.isFinite(n) || n < 0) throw erroHttp(400, "Valor inválido.");
+        return Number(n.toFixed(2));
+      };
+
+      const valorDinheiro = lerValor("valorDinheiro");
+      const valorCartaoPix = lerValor("valorCartaoPix");
+      const valorBlink = lerValor("valorBlink");
+
+      let quantidadeFichasBlink = registro.quantidadeFichasBlink;
+      if (tem("quantidadeFichasBlink")) {
+        const v = b.quantidadeFichasBlink;
+        if (v === null || v === "") quantidadeFichasBlink = null;
+        else {
+          const n = Number(v);
+          if (!Number.isInteger(n) || n < 0) throw erroHttp(400, "Quantidade de fichas inválida.");
+          quantidadeFichasBlink = n;
+        }
+      }
+
+      let conferidoPorId = registro.conferidoPorId;
+      if (tem("conferidoPorId")) {
+        conferidoPorId = b.conferidoPorId || null;
+        if (conferidoPorId && conferidoPorId !== registro.conferidoPorId) {
+          const conferente = await Usuario.findOne({
+            where: { id: conferidoPorId, ativo: true },
+            transaction,
+          });
+          if (!conferente) throw erroHttp(400, "Usuário de 'quem conferiu' inválido ou inativo.");
+        }
+      }
+
+      // Recalcula o que depende dos valores (mesma conta do criar)
+      const percentual = Math.min(Math.max(Number(registro.percentualTaxaCartaoMedia || 0), 0), 100);
+      const taxaDeCartao = Number((valorCartaoPix * (percentual / 100)).toFixed(2));
+      const valorCartaoPixLiquido = Number(Math.max(valorCartaoPix - taxaDeCartao, 0).toFixed(2));
+      const blinkConta = registro.blinkNoTotal ? valorBlink : 0;
+      const esperado = registro.valorEsperadoSistema;
+      const diferenca =
+        esperado === null || esperado === undefined
+          ? registro.diferenca
+          : Number((valorDinheiro + valorCartaoPix + blinkConta - Number(esperado)).toFixed(2));
+      // Registros antigos (Blink só comparação) mantêm a comparação antiga
+      const diferencaBlink =
+        registro.blinkNoTotal || registro.diferencaBlink === null
+          ? registro.diferencaBlink
+          : Number((valorDinheiro + valorCartaoPix - valorBlink).toFixed(2));
+      const diferencaFichasBlink =
+        quantidadeFichasBlink === null || registro.quantidadeFichasSistema === null
+          ? null
+          : Number(registro.quantidadeFichasSistema) - quantidadeFichasBlink;
+
+      const dados = {
+        valorDinheiro,
+        valorCartaoPix,
+        valorBlink,
+        taxaDeCartao,
+        valorCartaoPixLiquido,
+        diferenca,
+        diferencaBlink,
+        quantidadeFichasBlink,
+        diferencaFichasBlink,
+        conferidoPorId,
+        observacoes: tem("observacoes") ? (b.observacoes ? String(b.observacoes) : null) : registro.observacoes,
+        comprovanteUrl: tem("comprovanteUrl")
+          ? (b.comprovanteUrl ? String(b.comprovanteUrl).trim() : null)
+          : registro.comprovanteUrl,
+      };
+      // Divergência mudou: o alerta "resolvido" volta a valer
+      if (Number(diferencaBlink) !== Number(registro.diferencaBlink)) {
+        dados.alertaBlinkResolvidoEm = null;
+        dados.alertaBlinkResolvidoPorId = null;
+      }
+      if (diferencaFichasBlink !== registro.diferencaFichasBlink) {
+        dados.alertaFichasBlinkResolvidoEm = null;
+        dados.alertaFichasBlinkResolvidoPorId = null;
+      }
+
+      const antes = {
+        valorDinheiro: registro.valorDinheiro,
+        valorCartaoPix: registro.valorCartaoPix,
+        valorBlink: registro.valorBlink,
+        quantidadeFichasBlink: registro.quantidadeFichasBlink,
+        conferidoPorId: registro.conferidoPorId,
+        observacoes: registro.observacoes,
+      };
+      await registro.update(dados, { transaction });
+      await transaction.commit();
+
+      registrarLogDinheiro(req, "EDITAR_REGISTRO_DINHEIRO", {
+        registroId: registro.id,
+        lojaId: registro.lojaId,
+        antes,
+        depois: req.body,
+      });
+
+      const registroCompleto = await RegistroDinheiro.findByPk(registro.id, {
+        include: includeRegistro,
+      });
+      return res.json(registroCompleto);
+    } catch (err) {
+      await transaction.rollback();
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[RegistroDinheiro] Erro ao editar:", err);
+      return res.status(500).json({ error: "Erro ao editar registro", details: err.message });
+    }
+  },
+
+  // GET /registro-dinheiro/:id/exclusao — o que excluir vai desfazer (ou por
+  // que não dá), para a tela mostrar antes de confirmar.
+  async previaExclusao(req, res) {
+    try {
+      const registro = await RegistroDinheiro.findByPk(req.params.id);
+      if (!registro) return res.status(404).json({ error: "Registro não encontrado." });
+      const [trava, malotes, gastos] = await Promise.all([
+        fechamentoQueTrava(registro),
+        Malote.findAll({ where: { registroDinheiroId: registro.id }, attributes: ["numeroLacre", "valorContado"] }),
+        GastoVariavel.findAll({ where: { registroDinheiroId: registro.id }, attributes: ["nome", "valor"] }),
+      ]);
+      return res.json({
+        podeExcluir: !trava,
+        motivo: trava,
+        malotes: malotes.map((m) => ({ numeroLacre: m.numeroLacre, valor: Number(m.valorContado || 0) })),
+        gastosVariaveis: gastos.map((g) => ({ nome: g.nome, valor: Number(g.valor || 0) })),
+      });
+    } catch (err) {
+      return res.status(500).json({ error: "Erro ao verificar exclusão", details: err.message });
+    }
+  },
+
+  // DELETE /registro-dinheiro/:id — apaga o registro e desfaz o que ele
+  // mexeu. Relatórios, ranking, gráficos, totais e alertas Blink são
+  // calculados a partir dos registros, então se acertam sozinhos. Fica:
+  // - malotes usados voltam a "Contado" (disponíveis para outro registro);
+  // - gastos variáveis lançados junto com o registro são apagados, e saem
+  //   também dos gastos guardados nos registros da loja feitos depois que os
+  //   contaram;
+  // - recusa se o mês da loja já foi fechado no relatório mensal.
+  async excluir(req, res) {
+    const transaction = await sequelize.transaction();
+    try {
+      const registro = await RegistroDinheiro.findByPk(req.params.id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!registro) throw erroHttp(404, "Registro não encontrado.");
+
+      const trava = await fechamentoQueTrava(registro, transaction);
+      if (trava) throw erroHttp(400, `Não dá para excluir. ${trava}`);
+
+      // 1) Malotes voltam a ficar disponíveis
+      const [malotesLiberados] = await Malote.update(
+        { status: "CONTADO", registroDinheiroId: null },
+        { where: { registroDinheiroId: registro.id }, transaction },
+      );
+
+      // 2) Gastos variáveis do registro: tira dos registros posteriores da
+      //    loja que os somaram (mesma regra de sobreposição do cálculo) e apaga
+      const gastos = await GastoVariavel.findAll({
+        where: { registroDinheiroId: registro.id },
+        transaction,
+      });
+      let registrosAjustados = 0;
+      if (gastos.length) {
+        const posteriores = await RegistroDinheiro.findAll({
+          where: {
+            lojaId: registro.lojaId,
+            registrarTotalLoja: true,
+            id: { [Op.ne]: registro.id },
+            createdAt: { [Op.gt]: registro.createdAt },
+          },
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+        for (const outro of posteriores) {
+          const ini = inicioDoDia(new Date(outro.inicio));
+          const fim = fimDoDia(new Date(outro.fim));
+          const tirar = gastos
+            .filter((g) => new Date(g.dataInicio) <= fim && new Date(g.dataFim) >= ini)
+            .reduce((acc, g) => acc + Number(g.valor || 0), 0);
+          if (tirar <= 0) continue;
+          await outro.update(
+            {
+              gastoVariavelPeriodo: Number(Math.max(Number(outro.gastoVariavelPeriodo || 0) - tirar, 0).toFixed(2)),
+              gastoTotalPeriodo: Number(Math.max(Number(outro.gastoTotalPeriodo || 0) - tirar, 0).toFixed(2)),
+            },
+            { transaction },
+          );
+          registrosAjustados += 1;
+        }
+        await GastoVariavel.destroy({ where: { registroDinheiroId: registro.id }, transaction });
+      }
+
+      const resumo = {
+        registroId: registro.id,
+        lojaId: registro.lojaId,
+        maquinaId: registro.maquinaId,
+        registrarTotalLoja: registro.registrarTotalLoja,
+        inicio: registro.inicio,
+        fim: registro.fim,
+        valorDinheiro: registro.valorDinheiro,
+        valorCartaoPix: registro.valorCartaoPix,
+        valorBlink: registro.valorBlink,
+        malotesLiberados,
+        gastosVariaveisApagados: gastos.length,
+        registrosAjustados,
+      };
+
+      // 3) O registro
+      await registro.destroy({ transaction });
+      await transaction.commit();
+
+      registrarLogDinheiro(req, "EXCLUIR_REGISTRO_DINHEIRO", resumo);
+      return res.json({ ok: true, ...resumo });
+    } catch (err) {
+      await transaction.rollback();
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[RegistroDinheiro] Erro ao excluir:", err);
+      return res.status(500).json({ error: "Erro ao excluir registro", details: err.message });
+    }
+  },
+
+
   async criar(req, res) {
     try {
       const {
