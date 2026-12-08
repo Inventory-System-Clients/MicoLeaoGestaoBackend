@@ -499,49 +499,6 @@ export const CATALOGO = [
         nome: "Ver totais de dinheiro e Pix",
         rotas: ["GET /api/totais/dinheiro-pix"],
       },
-      {
-        chave: "sangrias.ver",
-        nome: "Ver sangrias",
-        rotas: ["GET /api/sangrias"],
-        telas: ["/sangrias"],
-        limites: [
-          LIMITE_DIAS,
-          { chave: "somenteProprias", tipo: "sim", nome: "Só as que ele mesmo registrou" },
-        ],
-      },
-      { chave: "sangrias.registrar", nome: "Registrar sangria", rotas: ["POST /api/sangrias"] },
-      {
-        chave: "sangrias.historico",
-        nome: "Ver histórico de sangrias na tela",
-        capacidade: true,
-        perfisPadrao: [],
-        requer: ["sangrias.ver"],
-      },
-      {
-        chave: "sangrias.definirDataHora",
-        nome: "Escolher data/hora da sangria (senão vale a hora do registro)",
-        capacidade: true,
-        perfisPadrao: [],
-        requer: ["sangrias.registrar"],
-      },
-      {
-        chave: "sangrias.excluir",
-        nome: "Excluir sangria",
-        rotas: ["DELETE /api/sangrias/:id"],
-        limites: [
-          { chave: "somenteProprias", tipo: "sim", nome: "Só as que ele mesmo registrou" },
-          { chave: "somenteMesmoDia", tipo: "sim", nome: "Só no mesmo dia em que foi registrada" },
-        ],
-      },
-      {
-        chave: "sangrias.excluirEmLote",
-        nome: "Excluir sangrias em lote",
-        rotas: ["DELETE /api/sangrias"],
-        limites: [
-          { chave: "somenteProprias", tipo: "sim", nome: "Só as que ele mesmo registrou" },
-          { chave: "somenteMesmoDia", tipo: "sim", nome: "Só no mesmo dia em que foram registradas" },
-        ],
-      },
     ],
   },
   {

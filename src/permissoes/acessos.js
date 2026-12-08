@@ -74,17 +74,8 @@ export const PADRAO_PERFIS_RESTRITOS = {
 
 // Limites que já vêm para todos, menos Admin e Desenvolvedor. No usuário dá
 // pra trocar por outro limite ou tirar (ajustes.limites[chave] = {}).
-const LIMITE_EXCLUIR_SOMENTE_PROPRIAS_NO_DIA = {
-  somenteProprias: true,
-  somenteMesmoDia: true,
-};
-export const LIMITES_PADRAO = {
-  "sangrias.excluir": LIMITE_EXCLUIR_SOMENTE_PROPRIAS_NO_DIA,
-  "sangrias.excluirEmLote": LIMITE_EXCLUIR_SOMENTE_PROPRIAS_NO_DIA,
-  // Histórico de sangrias na tela já era só do Admin; pela API, os outros
-  // também passam a receber só as próprias
-  "sangrias.ver": { somenteProprias: true },
-};
+// (eram os da sangria, que saiu do sistema em 08/12/2026; hoje nenhum)
+export const LIMITES_PADRAO = {};
 
 // Sempre liberado pra quem está logado: ver e editar o próprio perfil
 // e a lista de perfis (nome e cor, para as telas; as permissões só vão para quem gerencia perfis)
