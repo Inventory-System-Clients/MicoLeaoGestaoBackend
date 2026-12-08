@@ -449,3 +449,178 @@ export const despacharEnvio = async (req, res) => {
     res.status(500).json({ error: "Erro ao despachar envio" });
   }
 };
+
+// ---------------------------------------------------------------------------
+// Editar e excluir envio (Admin/Dev ou quem ganhou a permissão) — 08/12/2026
+
+// Editar: observação, transportador e número dos lacres que ainda não foram
+// conferidos. Prêmios não mudam aqui (para isso: excluir e montar de novo).
+export const editarEnvio = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const envio = await Envio.findByPk(req.params.id, {
+      include: [{ model: Lacre, as: "lacres" }],
+      transaction,
+    });
+    if (!envio) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Envio não encontrado" });
+    }
+
+    const mudancas = {};
+    if (req.body.observacao !== undefined) {
+      mudancas.observacao = String(req.body.observacao || "").trim() || null;
+    }
+    if (req.body.transportadorId !== undefined) {
+      const transportadorId = req.body.transportadorId || null;
+      if (transportadorId) {
+        const transportador = await Transportador.findByPk(transportadorId, { transaction });
+        if (!transportador) {
+          await transaction.rollback();
+          return res.status(400).json({ error: "Transportador não encontrado" });
+        }
+      }
+      if (!transportadorId && !envio.tarefaId) {
+        await transaction.rollback();
+        return res.status(400).json({ error: "O envio precisa de alguém que leve: escolha o transportador." });
+      }
+      mudancas.transportadorId = transportadorId;
+    }
+
+    // Números dos lacres: [{ id, numero }]
+    const numeros = Array.isArray(req.body.lacres) ? req.body.lacres : [];
+    const porId = new Map(envio.lacres.map((lacre) => [String(lacre.id), lacre]));
+    const trocas = [];
+    for (const informado of numeros) {
+      const lacre = porId.get(String(informado.id));
+      const numero = String(informado.numero || "").trim();
+      if (!lacre || !numero || numero === lacre.numero) continue;
+      if (lacre.status === "CONFERIDO") {
+        await transaction.rollback();
+        return res.status(400).json({ error: `O lacre ${lacre.numero} já foi conferido na loja: o número não muda mais.` });
+      }
+      trocas.push({ lacre, numero });
+    }
+    const novosNumeros = trocas.map((t) => t.numero);
+    if (new Set(novosNumeros).size !== novosNumeros.length) {
+      await transaction.rollback();
+      return res.status(400).json({ error: "Os números de lacre não podem se repetir no envio" });
+    }
+    if (novosNumeros.length) {
+      const usado = await Lacre.findOne({
+        where: { numero: novosNumeros, id: { [Op.notIn]: trocas.map((t) => t.lacre.id) } },
+        transaction,
+      });
+      if (usado) {
+        await transaction.rollback();
+        return res.status(400).json({ error: `O lacre ${usado.numero} já foi usado em outro envio` });
+      }
+    }
+
+    for (const { lacre, numero } of trocas) await lacre.update({ numero }, { transaction });
+    if (Object.keys(mudancas).length) await envio.update(mudancas, { transaction });
+    await transaction.commit();
+
+    res.locals.entityId = envio.id;
+    res.json(await Envio.findByPk(envio.id, { include: includeEnvio }));
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Erro ao editar envio:", error);
+    res.status(500).json({ error: "Erro ao editar envio" });
+  }
+};
+
+// Excluir: desfaz o que o envio mexeu no estoque.
+// - Já saiu do depósito: os prêmios voltam para o Depósito Principal.
+// - Lacre já conferido: os prêmios saem do estoque da loja (se a loja já
+//   usou, recusa e explica — nada é mudado).
+// - A visita criada só para levar este envio (e que ninguém mexeu) sai da agenda.
+export const excluirEnvio = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const envio = await Envio.findByPk(req.params.id, {
+      include: [
+        { model: Loja, as: "lojaDestino", attributes: ["id", "nome"] },
+        { model: Lacre, as: "lacres", include: [{ model: ItemLacre, as: "itens" }] },
+      ],
+      transaction,
+    });
+    if (!envio) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Envio não encontrado" });
+    }
+
+    const somar = (mapa, itens) => {
+      for (const item of itens) mapa.set(item.produtoId, (mapa.get(item.produtoId) || 0) + Number(item.quantidade));
+      return mapa;
+    };
+    const voltaParaDeposito = envio.despachadoEm ? somar(new Map(), envio.lacres.flatMap((l) => l.itens)) : new Map();
+    const saiDaLoja = somar(new Map(), envio.lacres.filter((l) => l.status === "CONFERIDO").flatMap((l) => l.itens));
+
+    // Confere a loja antes de mexer em qualquer coisa
+    const estoquesLoja = [];
+    for (const [produtoId, quantidade] of saiDaLoja.entries()) {
+      const estoque = await EstoqueLoja.findOne({
+        where: { lojaId: envio.lojaDestinoId, produtoId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      const naLoja = Number(estoque?.quantidade || 0);
+      if (naLoja < quantidade) {
+        const produto = await Produto.findByPk(produtoId, { attributes: ["nome"], transaction });
+        await transaction.rollback();
+        return res.status(400).json({
+          error: `Não dá pra excluir: a loja ${envio.lojaDestino?.nome || ""} recebeu ${quantidade} ${produto?.nome || "prêmio(s)"} neste envio, mas só tem ${naLoja} (o resto já foi usado). Ajuste o estoque da loja antes.`,
+        });
+      }
+      estoquesLoja.push({ estoque, quantidade });
+    }
+
+    for (const { estoque, quantidade } of estoquesLoja) {
+      await estoque.update({ quantidade: Number(estoque.quantidade) - quantidade }, { transaction });
+    }
+    if (voltaParaDeposito.size) {
+      const estoqueCentral = await obterOuCriarEstoqueCentral(transaction);
+      for (const [produtoId, quantidade] of voltaParaDeposito.entries()) {
+        const [estoque] = await EstoqueLoja.findOrCreate({
+          where: { lojaId: estoqueCentral.id, produtoId },
+          defaults: { quantidade: 0 },
+          transaction,
+        });
+        await estoque.update({ quantidade: Number(estoque.quantidade || 0) + quantidade }, { transaction });
+      }
+    }
+
+    // Visita criada só para este envio, sem ninguém ter mexido: sai junto
+    let visitaApagada = false;
+    if (envio.tarefaId) {
+      const visita = await Tarefa.findByPk(envio.tarefaId, { transaction });
+      const outros = await Envio.count({ where: { tarefaId: envio.tarefaId, id: { [Op.ne]: envio.id } }, transaction });
+      const historico = visita?.historico || [];
+      const intocada =
+        visita &&
+        ["PENDENTE", "ACEITA"].includes(visita.status) &&
+        historico.length === 1 &&
+        historico[0]?.detalhe === "Visita criada para levar um envio" &&
+        !visita.visita?.chegadaEm;
+      if (intocada && outros === 0) {
+        await visita.destroy({ transaction });
+        visitaApagada = true;
+      }
+    }
+
+    await envio.destroy({ transaction });
+    await transaction.commit();
+
+    const feito = ["Envio excluído"];
+    if (voltaParaDeposito.size) feito.push("os prêmios voltaram para o Depósito Principal");
+    if (saiDaLoja.size) feito.push(`o que já tinha sido conferido saiu do estoque de ${envio.lojaDestino?.nome || "a loja"}`);
+    if (visitaApagada) feito.push("a visita criada para levar o envio saiu da agenda");
+    res.locals.entityId = req.params.id;
+    res.json({ message: feito.join("; ") + "." });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Erro ao excluir envio:", error);
+    res.status(500).json({ error: "Erro ao excluir envio" });
+  }
+};

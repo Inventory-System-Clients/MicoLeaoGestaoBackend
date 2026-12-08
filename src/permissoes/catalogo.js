@@ -657,6 +657,18 @@ export const CATALOGO = [
         requer: ["envios.ver"],
       },
       {
+        chave: "envios.editar",
+        nome: "Editar envio (observação, transportador e número dos lacres)",
+        rotas: ["PUT /api/envios/:id"],
+        requer: ["envios.ver"],
+      },
+      {
+        chave: "envios.excluir",
+        nome: "Excluir envio (devolve os prêmios ao estoque)",
+        rotas: ["DELETE /api/envios/:id"],
+        requer: ["envios.ver"],
+      },
+      {
         chave: "transportadores.ver",
         nome: "Ver transportadores",
         rotas: ["GET /api/transportadores"],
