@@ -79,6 +79,13 @@ export const PERMISSOES_NOVAS = [
       "manutencao.aceitarNaLoja": ["CONSULTOR_VENDAS", "GERENTE_VENDAS"],
     },
   },
+  {
+    id: "2026-12-08-alerta-jogadas",
+    // O alerta de jogadas por prêmio saiu de "Ver alertas" e virou permissão
+    // própria: quem já via os alertas continua vendo; o Gerente passa a ver
+    acoes: { "alertas.jogadas": ["GERENTE_VENDAS"] },
+    quemTem: { "alertas.jogadas": "alertas.ver" },
+  },
 ];
 
 const aplicarPermissoesNovas = async () => {
@@ -89,8 +96,12 @@ const aplicarPermissoesNovas = async () => {
     if (!pendentes.length) continue;
     const acoes = new Set(perfil.acoes || []);
     for (const novidade of pendentes) {
-      for (const [chave, chavesPerfis] of Object.entries(novidade.acoes)) {
+      for (const [chave, chavesPerfis] of Object.entries(novidade.acoes || {})) {
         if (!perfil.acessoTotal && chavesPerfis.includes(perfil.chave)) acoes.add(chave);
+      }
+      // quemTem: { novaAcao: "acaoQueJaTinha" } -> perfil que tinha a outra ganha a nova
+      for (const [chave, jaTinha] of Object.entries(novidade.quemTem || {})) {
+        if (!perfil.acessoTotal && (perfil.acoes || []).includes(jaTinha)) acoes.add(chave);
       }
     }
     await perfil.update({ acoes: [...acoes], novidadesAplicadas: [...aplicadas, ...pendentes.map((n) => n.id)] });

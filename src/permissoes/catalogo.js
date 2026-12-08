@@ -361,7 +361,6 @@ export const CATALOGO = [
         rotas: [
           "GET /api/relatorios/alertas-movimentacao-out",
           "GET /api/relatorios/alertas-movimentacao-in",
-          "GET /api/relatorios/alertas-bom-desempenho",
           "GET /api/relatorios/alertas-movimentacao-inconsistente",
           "GET /api/relatorios/alertas-estoque",
           "GET /api/relatorios/alertas-maquina-parada",
@@ -371,6 +370,15 @@ export const CATALOGO = [
           "GET /api/alertas-movimentacao",
         ],
         telas: ["/alertas"],
+      },
+      {
+        // 08/12/2026: alerta próprio, para dar a quem não vê os outros
+        // (ex.: Gerente). Chefe de setor ganha sozinho (chefeDeSetor).
+        chave: "alertas.jogadas",
+        nome: "Ver alerta de jogadas por prêmio fora do esperado (10% a mais ou a menos)",
+        rotas: ["GET /api/relatorios/alertas-bom-desempenho"],
+        telas: ["/alertas"],
+        chefeDeSetor: true,
       },
       {
         chave: "alertas.resolver",

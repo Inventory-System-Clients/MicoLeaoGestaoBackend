@@ -11,12 +11,13 @@ export const obterCatalogo = async (req, res) => {
       areas: CATALOGO.map((area) => ({
         area: area.area,
         nome: area.nome,
-        acoes: area.acoes.map(({ chave, nome, requer, telas, limites, capacidade }) => ({
+        acoes: area.acoes.map(({ chave, nome, requer, telas, limites, capacidade, chefeDeSetor }) => ({
           chave,
           nome,
           requer: requer || [],
           somenteAdmin: false, // não existe mais: qualquer permissão pode ir para um perfil
           capacidade: Boolean(capacidade),
+          chefeDeSetor: Boolean(chefeDeSetor), // vem junto para todo chefe de setor
           telas: telas || [],
           limites: limites || [],
         })),

@@ -68,6 +68,7 @@ export const PADRAO_PERFIS_RESTRITOS = {
     "envios.ver",
     "metas.gerenciar",
     "metas.minhas",
+    "alertas.jogadas",
   ],
 };
 
@@ -157,13 +158,23 @@ export const limparLimites = (limites) => {
 };
 
 // Ajustes gravados no usuário (coluna acessos_personalizados)
+// Ação que saiu de dentro de outra: o ajuste por usuário feito na antiga
+// (dar ou tirar) vale também para a nova, a não ser que a nova tenha ajuste
+// próprio. 08/12/2026: alerta de jogadas saiu de "Ver alertas".
+const DIVIDIDAS = { "alertas.ver": ["alertas.jogadas"] };
+
 export const lerAjustes = (usuario) => {
   const dados = usuario?.acessosPersonalizados || {};
-  return {
-    adicionadas: listaDeChaves(dados.adicionadas),
-    removidas: listaDeChaves(dados.removidas),
-    limites: limparLimites(dados.limites),
-  };
+  const adicionadas = listaDeChaves(dados.adicionadas);
+  const removidas = listaDeChaves(dados.removidas);
+  for (const [antiga, novas] of Object.entries(DIVIDIDAS)) {
+    for (const nova of novas) {
+      if (adicionadas.includes(nova) || removidas.includes(nova)) continue;
+      if (adicionadas.includes(antiga)) adicionadas.push(nova);
+      else if (removidas.includes(antiga)) removidas.push(nova);
+    }
+  }
+  return { adicionadas, removidas, limites: limparLimites(dados.limites) };
 };
 
 // Limites que valem para o usuário numa ação ({} = sem limite).
@@ -176,9 +187,14 @@ export const limitesDaAcao = (usuario, chave) => {
 };
 
 // O que o usuário pode: lista do perfil + dadas a mais − tiradas
+// Permissões que todo chefe de setor ganha (ação com `chefeDeSetor: true`).
+// Dá para tirar de um chefe nos Acessos dele (removidas).
+export const ACOES_DE_CHEFE = ACOES.filter((acao) => acao.chefeDeSetor).map((acao) => acao.chave);
+
 export const acoesDoUsuario = (usuario) => {
   const { adicionadas, removidas } = lerAjustes(usuario);
-  return [...new Set([...acoesDoPerfil(usuario?.role), ...adicionadas])].filter(
+  const deChefe = usuario?.chefeSetor ? ACOES_DE_CHEFE : [];
+  return [...new Set([...acoesDoPerfil(usuario?.role), ...deChefe, ...adicionadas])].filter(
     (chave) => !removidas.includes(chave),
   );
 };

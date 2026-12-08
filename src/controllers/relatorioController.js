@@ -2383,6 +2383,9 @@ export const alertasMovimentacaoIn = async (req, res) => {
 };
 
 // --- ALERTAS DE PELÚCIA SAINDO FORA DO ESPERADO ---
+// Alerta quando as jogadas por prêmio ficam 10% (ou mais) acima ou abaixo do
+// "Jogadas por prêmio" da máquina
+export const PERCENTUAL_ALERTA_JOGADAS = 10;
 export const alertasBomDesempenho = async (req, res) => {
   try {
     const maquinas = await Maquina.findAll({
@@ -2449,10 +2452,13 @@ export const alertasBomDesempenho = async (req, res) => {
         (jogadasEsperadas * quantidadeSaiu * valorPorJogada).toFixed(2),
       );
 
-      // Tolerância de 3 jogadas pra mais ou pra menos antes de considerar a
-      // máquina fora do esperado — pequenas oscilações não devem gerar alerta.
-      const TOLERANCIA_JOGADAS = 3;
-      if (Math.abs(jogadasPorPelucia - jogadasEsperadas) > TOLERANCIA_JOGADAS) {
+      // Fora do esperado a partir de 10% a mais ou a menos (08/12/2026; antes
+      // era 3 jogadas fixas). Ex.: esperado 20 -> alerta com 18 ou menos e
+      // com 22 ou mais.
+      const percentualDiferenca = Number(
+        (((jogadasPorPelucia - jogadasEsperadas) / jogadasEsperadas) * 100).toFixed(1),
+      );
+      if (Math.abs(percentualDiferenca) >= PERCENTUAL_ALERTA_JOGADAS) {
         const estaAbaixoDaMeta = jogadasPorPelucia < jogadasEsperadas;
         const metadadosAtual = montarMetadadosMovimentacao(atual);
         const metadadosAnterior = montarMetadadosMovimentacao(anterior);
@@ -2481,6 +2487,8 @@ export const alertasBomDesempenho = async (req, res) => {
           diferencaJogadas: Number(
             Math.abs(jogadasEsperadas - jogadasPorPelucia).toFixed(2),
           ),
+          percentualDiferenca,
+          percentualAlerta: PERCENTUAL_ALERTA_JOGADAS,
           ...metadadosAnterior,
           ...metadadosAtual,
           usuarioAnterior: metadadosAnterior.usuarioNome,
@@ -2493,7 +2501,9 @@ export const alertasBomDesempenho = async (req, res) => {
             maquina.loja?.nome || "não informada"
           }, máquina ${
             maquina.nome || maquina.codigo || maquina.id
-          }, saiu com ${jogadasPorPelucia} jogada(s) por prêmio; o esperado era ${jogadasEsperadas}.`,
+          }, saiu com ${jogadasPorPelucia} jogada(s) por prêmio; o esperado era ${jogadasEsperadas} (${Math.abs(
+            percentualDiferenca,
+          ).toLocaleString("pt-BR")}% ${estaAbaixoDaMeta ? "a menos" : "a mais"}).`,
         });
       }
     }
