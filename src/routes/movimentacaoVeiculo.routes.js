@@ -3,8 +3,10 @@ import {
   registrarMovimentacaoVeiculo,
   listarMovimentacoesVeiculo,
   ultimasMovimentacoesPorVeiculo,
+  editarMovimentacaoVeiculo,
+  excluirMovimentacaoVeiculo,
 } from "../controllers/movimentacaoVeiculoController.js";
-import { autenticar } from "../middlewares/auth.js";
+import { autenticar, autorizarRole } from "../middlewares/auth.js";
 
 const router = express.Router();
 
@@ -15,5 +17,10 @@ router.get("/ultimas", autenticar, ultimasMovimentacoesPorVeiculo);
 router.post("/", autenticar, registrarMovimentacaoVeiculo);
 // Listar movimentações com filtro
 router.get("/", autenticar, listarMovimentacoesVeiculo);
+
+// Corrigir/excluir um registro do histórico: Admin/Dev (ou com permissão).
+// O log vai pelo próprio controller.
+router.put("/:id", autenticar, autorizarRole("ADMIN"), editarMovimentacaoVeiculo);
+router.delete("/:id", autenticar, autorizarRole("ADMIN"), excluirMovimentacaoVeiculo);
 
 export default router;

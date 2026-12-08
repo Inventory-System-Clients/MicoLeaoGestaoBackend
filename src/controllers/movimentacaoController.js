@@ -6,6 +6,8 @@ import {
   Produto,
   EstoqueLoja,
   Loja,
+  RegistroDinheiro,
+  FechamentoMensalRelatorio,
 } from "../models/index.js";
 import { lojaDoEstoque } from "../utils/estoqueCompartilhado.js";
 import { Op } from "sequelize";
@@ -900,19 +902,128 @@ export const atualizarMovimentacao = async (req, res) => {
   }
 };
 
-// Deletar movimentação (apenas ADMIN)
-export const deletarMovimentacao = async (req, res) => {
-  try {
-    const movimentacao = await Movimentacao.findByPk(req.params.id);
+// Excluir movimentação/visita (Admin/Dev ou com permissão). Desfaz o que ela
+// mexeu, numa transação:
+// - o que foi abastecido volta para o estoque da loja (ou da loja que empresta
+//   o estoque);
+// - o produto da máquina volta ao da movimentação anterior, se esta o trocou.
+// Faturamento, fichas, relatórios e gráficos saem sozinhos (são calculados a
+// partir das movimentações). Recusa, explicando, quando não dá para desfazer
+// com segurança:
+// - já existe movimentação mais nova da máquina (a saída de prêmios e as
+//   fichas pendentes dela foram calculadas a partir desta);
+// - um registro de dinheiro já usou esta movimentação no valor esperado;
+// - o mês da loja já foi fechado no relatório mensal.
+// A chegada marcada na visita da agenda fica (a pessoa esteve na loja).
+const diaBrasilia = (data) => new Date(new Date(data).getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const dataBr = (dia) => dia.split("-").reverse().join("/");
 
+export const deletarMovimentacao = async (req, res) => {
+  const { sequelize } = Movimentacao;
+  const transaction = await sequelize.transaction();
+  try {
+    const movimentacao = await Movimentacao.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!movimentacao) {
+      await transaction.rollback();
       return res.status(404).json({ error: "Movimentação não encontrada" });
     }
+    const recusar = async (mensagem) => {
+      await transaction.rollback();
+      return res.status(400).json({ error: mensagem });
+    };
 
-    await movimentacao.destroy();
+    const maquina = await Maquina.findByPk(movimentacao.maquinaId, { transaction });
+    const dia = diaBrasilia(movimentacao.dataColeta);
 
-    res.json({ message: "Movimentação deletada com sucesso" });
+    const maisNova = await Movimentacao.findOne({
+      where: { maquinaId: movimentacao.maquinaId, createdAt: { [Op.gt]: movimentacao.createdAt } },
+      order: [["createdAt", "ASC"]],
+      transaction,
+    });
+    if (maisNova) {
+      return recusar(
+        `Não dá para excluir: depois desta já tem a movimentação de ${dataBr(diaBrasilia(maisNova.dataColeta))} nesta máquina, e a saída de prêmios e as fichas dela foram calculadas a partir desta. Exclua as mais novas primeiro (da mais recente para a mais antiga).`,
+      );
+    }
+
+    if (maquina?.lojaId) {
+      const registro = await RegistroDinheiro.findOne({
+        where: {
+          lojaId: maquina.lojaId,
+          inicio: { [Op.lte]: movimentacao.dataColeta },
+          fim: { [Op.gte]: movimentacao.dataColeta },
+          [Op.or]: [{ registrarTotalLoja: true }, { maquinaId: maquina.id }],
+        },
+        transaction,
+      });
+      if (registro) {
+        return recusar(
+          `Não dá para excluir: esta movimentação já entrou no registro de dinheiro de ${dataBr(diaBrasilia(registro.inicio))} a ${dataBr(diaBrasilia(registro.fim))} (no valor esperado e nas fichas). Exclua aquele registro em Registrar Dinheiro antes, ou corrija esta movimentação pelo ✏️.`,
+        );
+      }
+      const fechamento = await FechamentoMensalRelatorio.findOne({
+        where: { lojaId: maquina.lojaId, dataInicio: { [Op.lte]: dia }, dataFim: { [Op.gte]: dia } },
+        transaction,
+      });
+      if (fechamento) {
+        return recusar(
+          `Não dá para excluir: o mês ${String(fechamento.mes).padStart(2, "0")}/${fechamento.ano} desta loja já foi fechado no relatório mensal, e o fechamento guardou esta movimentação.`,
+        );
+      }
+    }
+
+    // 1) Estoque: o que foi abastecido volta para a loja
+    const produtos = await MovimentacaoProduto.findAll({ where: { movimentacaoId: movimentacao.id }, transaction });
+    const lojaEstoqueId = maquina ? await lojaDoEstoque(maquina.lojaId) : null;
+    const devolvidos = [];
+    if (lojaEstoqueId) {
+      for (const p of produtos) {
+        const qtd = Number(p.quantidadeAbastecida || 0);
+        if (qtd <= 0) continue;
+        const [estoque] = await EstoqueLoja.findOrCreate({
+          where: { lojaId: lojaEstoqueId, produtoId: p.produtoId },
+          defaults: { quantidade: 0 },
+          transaction,
+        });
+        await estoque.update({ quantidade: Number(estoque.quantidade || 0) + qtd }, { transaction });
+        devolvidos.push({ produtoId: p.produtoId, quantidade: qtd });
+      }
+    }
+
+    // 2) Produto da máquina: se esta movimentação o trocou, volta ao anterior
+    const maisAbastecido = (lista) =>
+      [...lista].filter((p) => Number(p.quantidadeAbastecida) > 0).sort((a, b) => b.quantidadeAbastecida - a.quantidadeAbastecida)[0];
+    const temVariosProdutos = (maquina?.produtosDaMaquina || []).length > 0;
+    const desta = maisAbastecido(produtos);
+    if (maquina && desta && !temVariosProdutos) {
+      const produtoDesta = await Produto.findByPk(desta.produtoId, { attributes: ["nome"], transaction });
+      if (produtoDesta && produtoDesta.nome === maquina.nome) {
+        const anteriores = await Movimentacao.findAll({
+          where: { maquinaId: maquina.id, id: { [Op.ne]: movimentacao.id } },
+          include: [{ model: MovimentacaoProduto, as: "detalhesProdutos" }],
+          order: [["createdAt", "DESC"]],
+          limit: 30,
+          transaction,
+        });
+        for (const anterior of anteriores) {
+          const top = maisAbastecido(anterior.detalhesProdutos || []);
+          if (!top) continue;
+          const produtoAntes = await Produto.findByPk(top.produtoId, { attributes: ["nome"], transaction });
+          if (produtoAntes?.nome && produtoAntes.nome !== maquina.nome) {
+            await maquina.update({ nome: produtoAntes.nome }, { transaction });
+          }
+          break;
+        }
+      }
+    }
+
+    await MovimentacaoProduto.destroy({ where: { movimentacaoId: movimentacao.id }, transaction });
+    await movimentacao.destroy({ transaction });
+    await transaction.commit();
+
+    res.json({ message: "Movimentação excluída. O estoque abastecido voltou para a loja.", devolvidos });
   } catch (error) {
+    await transaction.rollback().catch(() => {});
     console.error("Erro ao deletar movimentação:", error);
     res.status(500).json({ error: "Erro ao deletar movimentação" });
   }

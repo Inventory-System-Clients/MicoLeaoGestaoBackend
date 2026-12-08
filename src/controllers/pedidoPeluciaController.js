@@ -228,3 +228,111 @@ export const darBaixaPedidoPelucia = async (req, res) => {
     res.status(500).json({ error: "Erro ao dar baixa no pedido de prêmio" });
   }
 };
+
+// ---------------------------------------------------------------------------
+// Editar / excluir pedido de prêmio (Admin/Dev ou quem ganhou a permissão)
+// ---------------------------------------------------------------------------
+const erroPedido = (status, mensagem) => Object.assign(new Error(mensagem), { status });
+
+// PUT /pedidos-pelucia/:id — pendente: prêmio, quantidade e observação.
+// Concluído: só a observação (a quantidade já entrou no estoque; para mudar,
+// exclua o pedido, o que desfaz a baixa, e faça de novo).
+export const editarPedidoPelucia = async (req, res) => {
+  try {
+    const pedido = await PedidoPelucia.findByPk(req.params.id);
+    if (!pedido) throw erroPedido(404, "Pedido não encontrado");
+    const b = req.body || {};
+    const tem = (campo) => Object.prototype.hasOwnProperty.call(b, campo);
+    const dados = {};
+    if (tem("observacao")) dados.observacao = String(b.observacao || "").trim() || null;
+    const mudaProduto = tem("produtoId") && b.produtoId !== pedido.produtoId;
+    const mudaQuantidade = tem("quantidade") && Number(b.quantidade) !== Number(pedido.quantidade);
+    if (mudaProduto || mudaQuantidade) {
+      if (pedido.status === "CONCLUIDO") {
+        throw erroPedido(
+          400,
+          "Pedido já concluído: o prêmio e a quantidade já entraram no estoque. Para mudar, exclua o pedido (a baixa é desfeita) e faça um novo.",
+        );
+      }
+      if (mudaProduto) {
+        const produto = await Produto.findByPk(b.produtoId);
+        if (!produto) throw erroPedido(400, "Produto informado não encontrado");
+        dados.produtoId = b.produtoId;
+      }
+      if (mudaQuantidade) {
+        const q = Number(b.quantidade);
+        if (!Number.isInteger(q) || q <= 0) throw erroPedido(400, "Informe uma quantidade válida (inteiro maior que zero)");
+        dados.quantidade = q;
+      }
+    }
+    await pedido.update(dados);
+    const completo = await PedidoPelucia.findByPk(pedido.id, { include: includePedido });
+    res.json(completo);
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error("Erro ao editar pedido de prêmio:", error);
+    res.status(500).json({ error: "Erro ao editar pedido de prêmio" });
+  }
+};
+
+// DELETE /pedidos-pelucia/:id — pendente: só apaga. Concluído: desfaz a baixa
+// numa transação: os prêmios saem do Depósito Principal, os insumos usados
+// voltam para o estoque de insumos e a entrada de estoque some. Se o depósito
+// já não tem os prêmios (foram enviados/usados), recusa e explica.
+export const excluirPedidoPelucia = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const pedido = await PedidoPelucia.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!pedido) throw erroPedido(404, "Pedido não encontrado");
+    const produto = await Produto.findByPk(pedido.produtoId, { attributes: ["id", "nome"], transaction });
+
+    const resumo = { pedidoId: pedido.id, status: pedido.status, quantidade: pedido.quantidade, insumosDevolvidos: [] };
+
+    if (pedido.status === "CONCLUIDO") {
+      const deposito = await obterOuCriarEstoqueCentral(transaction);
+      const estoque = await EstoqueLoja.findOne({
+        where: { lojaId: deposito.id, produtoId: pedido.produtoId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      const temNoDeposito = Number(estoque?.quantidade || 0);
+      if (temNoDeposito < pedido.quantidade) {
+        throw erroPedido(
+          400,
+          `Não dá para excluir: este pedido colocou ${pedido.quantidade} de "${produto?.nome || "prêmio"}" no Depósito Principal, mas agora só há ${temNoDeposito} lá (o resto já foi enviado ou usado). Ajuste o estoque antes.`,
+        );
+      }
+      await estoque.update({ quantidade: temNoDeposito - pedido.quantidade }, { transaction });
+
+      const consumos = await InsumoConsumo.findAll({ where: { pedidoPeluciaId: pedido.id }, transaction });
+      for (const consumo of consumos) {
+        const insumo = await Insumo.findByPk(consumo.insumoId, { transaction, lock: transaction.LOCK.UPDATE });
+        if (insumo) {
+          await insumo.update(
+            { quantidadeEstoque: Number(insumo.quantidadeEstoque || 0) + Number(consumo.quantidade || 0) },
+            { transaction },
+          );
+          resumo.insumosDevolvidos.push({ insumo: insumo.nome, quantidade: Number(consumo.quantidade) });
+        }
+      }
+      await InsumoConsumo.destroy({ where: { pedidoPeluciaId: pedido.id }, transaction });
+
+      const movimentacaoId = pedido.movimentacaoEstoqueLojaId;
+      await pedido.destroy({ transaction });
+      if (movimentacaoId) {
+        await MovimentacaoEstoqueLojaProduto.destroy({ where: { movimentacaoEstoqueLojaId: movimentacaoId }, transaction });
+        await MovimentacaoEstoqueLoja.destroy({ where: { id: movimentacaoId }, transaction });
+      }
+    } else {
+      await pedido.destroy({ transaction });
+    }
+
+    await transaction.commit();
+    res.json({ ok: true, ...resumo });
+  } catch (error) {
+    await transaction.rollback();
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error("Erro ao excluir pedido de prêmio:", error);
+    res.status(500).json({ error: "Erro ao excluir pedido de prêmio" });
+  }
+};

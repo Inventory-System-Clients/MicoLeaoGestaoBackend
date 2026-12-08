@@ -3,6 +3,8 @@ import {
   listarSugestoesCompra,
   criarSugestaoCompra,
   recusarSugestaoCompra,
+  editarSugestaoCompra,
+  excluirSugestaoCompra,
 } from "../controllers/sugestaoCompraController.js";
 import { autenticar, autorizarRole, registrarLog } from "../middlewares/auth.js";
 
@@ -24,6 +26,20 @@ router.patch(
   autorizarRole("ADMIN", "DESENVOLVEDOR"),
   registrarLog("RECUSAR_SUGESTAO_COMPRA", "SugestaoCompra"),
   recusarSugestaoCompra,
+);
+
+// Editar e excluir: Admin/Dev (ou quem ganhou a permissão)
+router.put(
+  "/:id",
+  autorizarRole("ADMIN"),
+  registrarLog("EDITAR_SUGESTAO_COMPRA", "SugestaoCompra"),
+  editarSugestaoCompra,
+);
+router.delete(
+  "/:id",
+  autorizarRole("ADMIN"),
+  registrarLog("EXCLUIR_SUGESTAO_COMPRA", "SugestaoCompra"),
+  excluirSugestaoCompra,
 );
 
 export default router;

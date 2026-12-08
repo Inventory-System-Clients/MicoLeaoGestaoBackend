@@ -345,7 +345,7 @@ export const CATALOGO = [
       },
       {
         chave: "movimentacoes.excluir",
-        nome: "Excluir movimentação",
+        nome: "Excluir movimentação (o estoque abastecido volta para a loja)",
         rotas: ["DELETE /api/movimentacoes/:id"],
       },
       {
@@ -812,6 +812,18 @@ export const CATALOGO = [
         requer: ["sugestoesCompra.ver"],
       },
       {
+        chave: "sugestoesCompra.editar",
+        nome: "Editar sugestão de compra (itens só enquanto pendente)",
+        rotas: ["PUT /api/sugestoes-compra/:id"],
+        requer: ["sugestoesCompra.ver"],
+      },
+      {
+        chave: "sugestoesCompra.excluir",
+        nome: "Excluir sugestão de compra",
+        rotas: ["DELETE /api/sugestoes-compra/:id"],
+        requer: ["sugestoesCompra.ver"],
+      },
+      {
         chave: "fornecedores.ver",
         nome: "Ver fornecedores e comparações",
         rotas: ["GET /api/fornecedores", "GET /api/fornecedores/comparacoes"],
@@ -877,6 +889,18 @@ export const CATALOGO = [
         chave: "pedidosPelucia.baixa",
         nome: "Dar baixa em pedido de prêmio",
         rotas: ["PATCH /api/pedidos-pelucia/:id/baixa"],
+      },
+      {
+        chave: "pedidosPelucia.editar",
+        nome: "Editar pedido de prêmio",
+        rotas: ["PUT /api/pedidos-pelucia/:id"],
+        requer: ["pedidosPelucia.ver"],
+      },
+      {
+        chave: "pedidosPelucia.excluir",
+        nome: "Excluir pedido de prêmio (concluído: desfaz a baixa no estoque e nos insumos)",
+        rotas: ["DELETE /api/pedidos-pelucia/:id"],
+        requer: ["pedidosPelucia.ver"],
       },
     ],
   },
@@ -1113,6 +1137,18 @@ export const CATALOGO = [
         nome: "Excluir veículo com histórico (apaga o histórico de uso junto)",
         capacidade: true,
         perfisPadrao: [],
+      },
+      {
+        chave: "veiculos.editarRegistro",
+        nome: "Corrigir registro do histórico do veículo (km, combustível, estado)",
+        rotas: ["PUT /api/movimentacao-veiculos/:id"],
+        requer: ["veiculos.ver"],
+      },
+      {
+        chave: "veiculos.excluirRegistro",
+        nome: "Excluir registro do histórico do veículo (o veículo volta ao registro anterior)",
+        rotas: ["DELETE /api/movimentacao-veiculos/:id"],
+        requer: ["veiculos.ver"],
       },
     ],
   },

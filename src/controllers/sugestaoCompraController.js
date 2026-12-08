@@ -189,3 +189,90 @@ export default {
   criarSugestaoCompra,
   recusarSugestaoCompra,
 };
+
+// ---------------------------------------------------------------------------
+// Editar / excluir sugestão de compra (Admin/Dev ou quem ganhou a permissão)
+// ---------------------------------------------------------------------------
+
+// PUT /sugestoes-compra/:id — observação sempre; itens só enquanto pendente
+// (aceita já virou pedido de compra); motivo da recusa se recusada.
+export const editarSugestaoCompra = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const sugestao = await SugestaoCompra.findByPk(req.params.id, { transaction });
+    if (!sugestao) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Sugestão não encontrada" });
+    }
+    const b = req.body || {};
+    const tem = (campo) => Object.prototype.hasOwnProperty.call(b, campo);
+    const dados = {};
+    if (tem("observacao")) dados.observacao = String(b.observacao || "").trim() || null;
+    if (tem("resposta")) {
+      if (sugestao.status !== "RECUSADA") {
+        throw new ErroValidacaoSugestao("Só a sugestão recusada tem motivo para editar");
+      }
+      const resposta = String(b.resposta || "").trim();
+      if (!resposta) throw new ErroValidacaoSugestao("Informe o motivo para não aceitar");
+      dados.resposta = resposta;
+    }
+    if (tem("itens")) {
+      if (sugestao.status !== "PENDENTE") {
+        throw new ErroValidacaoSugestao(
+          sugestao.status === "ACEITA"
+            ? "Sugestão aceita já virou pedido de compra: os itens se mudam no pedido, em Compras"
+            : "Sugestão já respondida: os itens não mudam mais",
+        );
+      }
+      if (!Array.isArray(b.itens) || b.itens.length === 0) {
+        throw new ErroValidacaoSugestao("Adicione ao menos um item à sugestão");
+      }
+      const itens = b.itens.map(validarItemSugestao);
+      await SugestaoCompraItem.destroy({ where: { sugestaoCompraId: sugestao.id }, transaction });
+      await SugestaoCompraItem.bulkCreate(
+        itens.map((item) => ({ ...item, sugestaoCompraId: sugestao.id })),
+        { transaction },
+      );
+    }
+    await sugestao.update(dados, { transaction });
+    await transaction.commit();
+    const completa = await SugestaoCompra.findByPk(sugestao.id, { include: includeSugestao });
+    res.json(completa);
+  } catch (error) {
+    await transaction.rollback();
+    if (error instanceof ErroValidacaoSugestao) return res.status(400).json({ error: error.message });
+    console.error("Erro ao editar sugestão de compra:", error);
+    res.status(500).json({ error: "Erro ao editar sugestão de compra" });
+  }
+};
+
+// DELETE /sugestoes-compra/:id — a sugestão não mexe em estoque nem em
+// contas. Só recusa quando ela já virou um pedido de compra que ainda existe
+// (excluir a compra devolve a sugestão para pendente).
+export const excluirSugestaoCompra = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const sugestao = await SugestaoCompra.findByPk(req.params.id, { transaction });
+    if (!sugestao) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Sugestão não encontrada" });
+    }
+    if (sugestao.compraGeradaId) {
+      const compra = await Compra.findByPk(sugestao.compraGeradaId, { attributes: ["id", "status"], transaction });
+      if (compra) {
+        throw new ErroValidacaoSugestao(
+          "Esta sugestão virou um pedido de compra. Exclua o pedido em Compras → Status de compra antes (a sugestão volta para pendente) e depois exclua a sugestão.",
+        );
+      }
+    }
+    await SugestaoCompraItem.destroy({ where: { sugestaoCompraId: sugestao.id }, transaction });
+    await sugestao.destroy({ transaction });
+    await transaction.commit();
+    res.json({ ok: true });
+  } catch (error) {
+    await transaction.rollback();
+    if (error instanceof ErroValidacaoSugestao) return res.status(400).json({ error: error.message });
+    console.error("Erro ao excluir sugestão de compra:", error);
+    res.status(500).json({ error: "Erro ao excluir sugestão de compra" });
+  }
+};
