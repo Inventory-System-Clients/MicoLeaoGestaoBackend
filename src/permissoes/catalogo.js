@@ -671,6 +671,11 @@ export const CATALOGO = [
         nome: "Editar transportador",
         rotas: ["PUT /api/transportadores/:id"],
       },
+      {
+        chave: "transportadores.excluir",
+        nome: "Excluir transportador",
+        rotas: ["DELETE /api/transportadores/:id"],
+      },
     ],
   },
   {

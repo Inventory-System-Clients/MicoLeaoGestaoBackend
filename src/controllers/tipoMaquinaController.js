@@ -1,4 +1,10 @@
-import { TipoMaquina } from "../models/index.js";
+import { Op } from "sequelize";
+import { sequelize } from "../database/connection.js";
+import { Maquina, TipoMaquina } from "../models/index.js";
+
+// Máquina guarda o tipo pelo nome (texto). Conta quantas usam cada tipo.
+const contarMaquinasDoTipo = (nome, transaction) =>
+  Maquina.count({ where: { tipo: nome }, transaction });
 
 export const listarTiposMaquina = async (req, res) => {
   try {
@@ -13,6 +19,17 @@ export const listarTiposMaquina = async (req, res) => {
       where,
       order: [["nome", "ASC"]],
     });
+
+    // ?comUso=true: diz quantas máquinas usam cada tipo (tela de cadastro)
+    if (req.query.comUso === "true") {
+      const comUso = await Promise.all(
+        tipos.map(async (tipo) => ({
+          ...tipo.toJSON(),
+          maquinas: await contarMaquinasDoTipo(tipo.nome),
+        })),
+      );
+      return res.json(comUso);
+    }
 
     res.json(tipos);
   } catch (error) {
@@ -43,7 +60,9 @@ export const criarTipoMaquina = async (req, res) => {
     const tipo = await TipoMaquina.create({
       nome: nome.trim(),
       capacidadePadrao:
-        capacidadePadrao !== undefined && capacidadePadrao !== null && capacidadePadrao !== ""
+        capacidadePadrao !== undefined &&
+        capacidadePadrao !== null &&
+        capacidadePadrao !== ""
           ? Number(capacidadePadrao)
           : 100,
     });
@@ -66,9 +85,15 @@ export const atualizarTipoMaquina = async (req, res) => {
 
     const { nome, capacidadePadrao, ativo } = req.body;
 
+    if (nome !== undefined && !String(nome).trim()) {
+      return res
+        .status(400)
+        .json({ error: "Nome do tipo de máquina é obrigatório" });
+    }
+
     if (nome && nome.trim() !== tipo.nome) {
       const existente = await TipoMaquina.findOne({
-        where: { nome: nome.trim() },
+        where: { nome: nome.trim(), id: { [Op.ne]: tipo.id } },
       });
       if (existente) {
         return res
@@ -77,14 +102,35 @@ export const atualizarTipoMaquina = async (req, res) => {
       }
     }
 
-    await tipo.update({
-      nome: nome !== undefined ? nome.trim() : tipo.nome,
-      capacidadePadrao:
-        capacidadePadrao !== undefined && capacidadePadrao !== null && capacidadePadrao !== ""
-          ? Number(capacidadePadrao)
-          : tipo.capacidadePadrao,
-      ativo: ativo ?? tipo.ativo,
-    });
+    const nomeAntigo = tipo.nome;
+    const nomeNovo = nome !== undefined ? nome.trim() : tipo.nome;
+    const transaction = await sequelize.transaction();
+    try {
+      // Renomear o tipo muda também nas máquinas desse tipo
+      if (nomeNovo !== nomeAntigo) {
+        await Maquina.update(
+          { tipo: nomeNovo },
+          { where: { tipo: nomeAntigo }, transaction },
+        );
+      }
+      await tipo.update(
+        {
+          nome: nomeNovo,
+          capacidadePadrao:
+            capacidadePadrao !== undefined &&
+            capacidadePadrao !== null &&
+            capacidadePadrao !== ""
+              ? Number(capacidadePadrao)
+              : tipo.capacidadePadrao,
+          ativo: ativo ?? tipo.ativo,
+        },
+        { transaction },
+      );
+      await transaction.commit();
+    } catch (erro) {
+      await transaction.rollback();
+      throw erro;
+    }
 
     res.locals.entityId = tipo.id;
     res.json(tipo);
@@ -94,6 +140,8 @@ export const atualizarTipoMaquina = async (req, res) => {
   }
 };
 
+// Excluir: só tipo que nenhuma máquina usa. Em uso, a tela oferece
+// desativar (some do cadastro de máquina, mas as máquinas continuam com ele).
 export const deletarTipoMaquina = async (req, res) => {
   try {
     const tipo = await TipoMaquina.findByPk(req.params.id);
@@ -102,21 +150,18 @@ export const deletarTipoMaquina = async (req, res) => {
       return res.status(404).json({ error: "Tipo de máquina não encontrado" });
     }
 
-    if (!tipo.ativo) {
-      await tipo.destroy();
-      res.locals.entityId = req.params.id;
-      return res.json({
-        message: "Tipo de máquina excluído permanentemente com sucesso",
-        permanentDelete: true,
+    const emUso = await contarMaquinasDoTipo(tipo.nome);
+    if (emUso > 0) {
+      return res.status(400).json({
+        error: `${emUso} máquina${emUso === 1 ? " usa" : "s usam"} o tipo "${tipo.nome}". Troque o tipo dessas máquinas antes de excluir, ou só desative o tipo.`,
       });
     }
 
-    await tipo.update({ ativo: false });
-    res.locals.entityId = tipo.id;
+    await tipo.destroy();
+    res.locals.entityId = req.params.id;
     res.json({
-      message:
-        "Tipo de máquina desativado com sucesso. Clique novamente para excluir permanentemente.",
-      permanentDelete: false,
+      message: "Tipo de máquina excluído",
+      permanentDelete: true,
     });
   } catch (error) {
     console.error("Erro ao excluir tipo de máquina:", error);
