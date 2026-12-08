@@ -2,6 +2,8 @@ import express from "express";
 import {
   baixarSugestaoDesenvolvimento,
   criarSugestaoDesenvolvimento,
+  editarSugestaoDesenvolvimento,
+  excluirSugestaoDesenvolvimento,
   listarSugestoesDesenvolvimento,
   moverSugestaoDesenvolvimento,
   responderSugestaoDesenvolvimento,
@@ -41,6 +43,19 @@ router.patch(
   "/:id/baixar",
   registrarLog("BAIXAR_SUGESTAO_DESENVOLVIMENTO", "DesenvolvimentoSugestao"),
   baixarSugestaoDesenvolvimento,
+);
+// Editar e excluir: só Admin/Dev (ou quem ganhou a permissão)
+router.put(
+  "/:id",
+  autorizarRole("ADMIN"),
+  registrarLog("EDITAR_SUGESTAO_DESENVOLVIMENTO", "DesenvolvimentoSugestao"),
+  editarSugestaoDesenvolvimento,
+);
+router.delete(
+  "/:id",
+  autorizarRole("ADMIN"),
+  registrarLog("EXCLUIR_SUGESTAO_DESENVOLVIMENTO", "DesenvolvimentoSugestao"),
+  excluirSugestaoDesenvolvimento,
 );
 
 export default router;

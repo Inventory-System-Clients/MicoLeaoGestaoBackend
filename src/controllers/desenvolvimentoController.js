@@ -158,3 +158,36 @@ export const baixarSugestaoDesenvolvimento = async (req, res) => {
     res.status(500).json({ error: "Erro ao baixar sugestao" });
   }
 };
+
+// Editar título/descrição (Admin/Dev, em qualquer status)
+export const editarSugestaoDesenvolvimento = async (req, res) => {
+  try {
+    const sugestao = await DesenvolvimentoSugestao.findByPk(req.params.id);
+    if (!sugestao) return res.status(404).json({ error: "Sugestão não encontrada" });
+    const titulo = req.body.titulo !== undefined ? String(req.body.titulo).trim() : sugestao.titulo;
+    const descricao = req.body.descricao !== undefined ? String(req.body.descricao).trim() : sugestao.descricao;
+    if (!titulo || !descricao) {
+      return res.status(400).json({ error: "Título e descrição são obrigatórios" });
+    }
+    await sugestao.update({ titulo: titulo.slice(0, 180), descricao });
+    res.locals.entityId = sugestao.id;
+    res.json(await DesenvolvimentoSugestao.findByPk(sugestao.id, { include: includeUsuarios }));
+  } catch (error) {
+    console.error("Erro ao editar sugestao:", error);
+    res.status(500).json({ error: "Erro ao editar sugestão" });
+  }
+};
+
+// Excluir de vez (Admin/Dev). Não mexe em mais nada do sistema.
+export const excluirSugestaoDesenvolvimento = async (req, res) => {
+  try {
+    const sugestao = await DesenvolvimentoSugestao.findByPk(req.params.id);
+    if (!sugestao) return res.status(404).json({ error: "Sugestão não encontrada" });
+    res.locals.entityId = sugestao.id;
+    await sugestao.destroy();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Erro ao excluir sugestao:", error);
+    res.status(500).json({ error: "Erro ao excluir sugestão" });
+  }
+};

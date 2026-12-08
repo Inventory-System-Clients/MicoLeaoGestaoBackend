@@ -1159,6 +1159,12 @@ export const CATALOGO = [
         ],
       },
       {
+        chave: "desenvolvimento.editarExcluir",
+        nome: "Editar e excluir sugestões de desenvolvimento",
+        rotas: ["PUT /api/desenvolvimento/:id", "DELETE /api/desenvolvimento/:id"],
+        requer: ["desenvolvimento.ver"],
+      },
+      {
         // 08/12/2026: Desenvolvimento → Configurações (ex.: % do alerta de jogadas)
         chave: "configuracoes.editar",
         nome: "Mudar as configurações do sistema (prazos e porcentagens dos alertas)",
