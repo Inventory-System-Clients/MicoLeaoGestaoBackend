@@ -52,6 +52,7 @@ export const login = async (req, res) => {
         role: usuario.role,
         telefone: usuario.telefone,
         chefeSetor: Boolean(usuario.chefeSetor),
+        semPonto: Boolean(usuario.semPonto),
         acessos: resumoDeAcessos(usuario),
       },
     });

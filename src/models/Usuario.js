@@ -91,6 +91,20 @@ const Usuario = sequelize.define(
       defaultValue: false,
       field: "chefe_setor",
     },
+    // Personalização do ponto (cadastro do usuário): não bate ponto (fica fora
+    // do Controle de Ponto) / só bate dentro de um local cadastrado
+    semPonto: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "sem_ponto",
+    },
+    pontoSoNoLocal: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "ponto_so_no_local",
+    },
   },
   {
     tableName: "usuarios",

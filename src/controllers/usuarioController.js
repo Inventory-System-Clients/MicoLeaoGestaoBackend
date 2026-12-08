@@ -88,6 +88,9 @@ const lerCamposPonto = (body) => {
     if (!(minutos >= 60 && minutos <= 720)) return { erro: "A jornada precisa ficar entre 1h e 12h por dia." };
     dados.jornadaDiariaMinutos = minutos;
   }
+  for (const campo of ["semPonto", "pontoSoNoLocal"]) {
+    if (body[campo] !== undefined) dados[campo] = Boolean(body[campo]);
+  }
   for (const campo of ["salario", "valorDiaria"]) {
     if (body[campo] !== undefined) {
       const valor = valorOuNulo(body[campo]);

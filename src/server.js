@@ -207,6 +207,13 @@ const startServer = async () => {
         });
         console.log("✅ Coluna chefe_setor adicionada aos usuários!");
       }
+      // Personalização do ponto por usuário (08/12/2026)
+      for (const coluna of ["sem_ponto", "ponto_so_no_local"]) {
+        if (!colunasUsuarios[coluna]) {
+          await queryInterface.addColumn("usuarios", coluna, { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false });
+          console.log(`✅ Coluna ${coluna} adicionada aos usuários!`);
+        }
+      }
 
       // Rotas: período previsto, períodos das pessoas, carro devolvido antes de
       // finalizar e horários de chegada/saída em cada parada

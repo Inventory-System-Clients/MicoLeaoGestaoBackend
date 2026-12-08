@@ -19,8 +19,9 @@ import {
   valorDaDiaria,
 } from "../utils/ponto.js";
 
-// Admin e Desenvolvedor (perfis de acesso total) não batem ponto
-const semPonto = (role) => ehPerfilAcessoTotal(role);
+// Admin e Desenvolvedor (perfis de acesso total) não batem ponto, nem quem
+// tem "Não precisa bater ponto" no cadastro
+const semPonto = (usuario) => ehPerfilAcessoTotal(usuario?.role) || Boolean(usuario?.semPonto);
 const perfisSemPonto = () => [
   ...new Set([...PERFIS_ACESSO_TOTAL, ...listaDePerfis().filter((p) => p.acessoTotal).map((p) => p.chave)]),
 ];
@@ -40,7 +41,7 @@ const numero = (valor) => {
   return Number.isFinite(convertido) ? convertido : null;
 };
 
-const ATRIBUTOS_USUARIO = ["id", "nome", "role", "jornadaDiariaMinutos", "escala", "diasTrabalho", "escalaInicio", "salario", "valorDiaria"];
+const ATRIBUTOS_USUARIO = ["id", "nome", "role", "jornadaDiariaMinutos", "escala", "diasTrabalho", "escalaInicio", "salario", "valorDiaria", "semPonto"];
 
 // Escala do funcionário (cadastro do usuário)
 const configDe = (usuario) => ({
@@ -118,7 +119,7 @@ const espelhoDoUsuario = async (usuario, inicio, fim, feriados = null) =>
 
 const funcionariosComPonto = () =>
   Usuario.findAll({
-    where: { ativo: true, role: { [Op.notIn]: perfisSemPonto() } },
+    where: { ativo: true, semPonto: false, role: { [Op.notIn]: perfisSemPonto() } },
     attributes: ATRIBUTOS_USUARIO,
     order: [["nome", "ASC"]],
   });
@@ -165,7 +166,8 @@ const pontoController = {
           escala: usuario.escala || "DIARIA",
         },
         calendario: { mes, dias: calendario },
-        semPonto: semPonto(usuario.role),
+        semPonto: semPonto(usuario),
+        pontoSoNoLocal: Boolean(usuario.pontoSoNoLocal),
         ultima: ultima ? formatar(ultima) : null,
         proximas: proximasBatidas(ultima),
         hoje: diaAtual,
@@ -183,8 +185,8 @@ const pontoController = {
   // Bater o ponto. Hora e local mais próximo são decididos aqui no servidor.
   async bater(req, res) {
     const usuario = req.usuario;
-    if (semPonto(usuario.role)) {
-      return res.status(400).json({ error: "Administrador não bate ponto." });
+    if (semPonto(usuario)) {
+      return res.status(400).json({ error: "Você não precisa bater ponto." });
     }
     const { tipo, observacao } = req.body;
     const latitude = numero(req.body.latitude);
@@ -231,6 +233,15 @@ const pontoController = {
         }
 
         const proximo = localMaisProximo(latitude, longitude, await locaisAtivos());
+        // Personalização: só bate dentro de um local cadastrado
+        if (usuario.pontoSoNoLocal && !proximo.dentro) {
+          await transaction.rollback();
+          return res.status(400).json({
+            error: proximo.local
+              ? `Você precisa estar no local para bater o ponto (está a ${Math.round(proximo.distancia)} m de ${proximo.local.nome}).`
+              : "Você só pode bater o ponto em um local cadastrado, e não há nenhum. Fale com o administrador.",
+          });
+        }
         const registro = await RegistroPonto.create(
           {
             usuarioId: usuario.id,
@@ -412,7 +423,7 @@ const pontoController = {
       if (!Number.isFinite(momento.getTime())) return res.status(400).json({ error: "Data e hora inválidas." });
       if (momento > new Date()) return res.status(400).json({ error: "Não dá para lançar batida no futuro." });
       const usuario = await Usuario.findByPk(usuarioId);
-      if (!usuario || semPonto(usuario.role)) {
+      if (!usuario || semPonto(usuario)) {
         return res.status(404).json({ error: "Funcionário não encontrado" });
       }
       const dataReferencia = DIA_VALIDO.test(req.body.dataReferencia || "")
@@ -613,7 +624,7 @@ const pontoController = {
       const { usuarioId, dia, forma, observacao } = req.body;
       if (!DIA_VALIDO.test(dia || "")) return res.status(400).json({ error: "Dia inválido." });
       const usuario = await Usuario.findByPk(usuarioId, { attributes: ATRIBUTOS_USUARIO });
-      if (!usuario || semPonto(usuario.role)) return res.status(404).json({ error: "Funcionário não encontrado" });
+      if (!usuario || semPonto(usuario)) return res.status(404).json({ error: "Funcionário não encontrado" });
       if (forma === "HORA_EXTRA") {
         await PontoExtraDia.destroy({ where: { usuarioId, dia } });
         return res.json({ ok: true, forma: "HORA_EXTRA" });
