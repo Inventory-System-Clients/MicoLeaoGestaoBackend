@@ -109,7 +109,16 @@ const visitaController = {
   async maquina(req, res) {
     try {
       const maquina = await Maquina.findByPk(req.params.id, {
-        attributes: ["id", "codigo", "nome", "tipo", "capacidadePadrao", "lojaId", "entregaPremio"],
+        attributes: [
+          "id",
+          "codigo",
+          "nome",
+          "tipo",
+          "capacidadePadrao",
+          "lojaId",
+          "entregaPremio",
+          "produtosDaMaquina",
+        ],
       });
       if (!maquina) return res.status(404).json({ error: "Máquina não encontrada" });
       if (!(await podeNaLoja(req.usuario, maquina.lojaId))) {
@@ -149,9 +158,61 @@ const visitaController = {
           lista.push({ produtoId: produto.id, nome: produto.nome, codigo: produto.codigo, quantidade: 0 });
         }
       }
+      // Máquina com mais de um produto: cada produto com o padrão, o que tem
+      // na loja e quanto ficou dele na última movimentação (pra calcular o
+      // que saiu e sugerir o abastecimento)
+      let produtosDaMaquina = [];
+      const listaCadastro = maquina.produtosDaMaquina || [];
+      if (listaCadastro.length) {
+        const ids = listaCadastro.map((item) => item.produtoId);
+        const [produtos, estoqueDeles, anteriores] = await Promise.all([
+          Produto.findAll({ where: { id: ids }, attributes: ["id", "nome", "codigo"] }),
+          EstoqueLoja.findAll({
+            where: { lojaId: await lojaDoEstoque(maquina.lojaId), produtoId: ids },
+            attributes: ["produtoId", "quantidade"],
+          }),
+          MovimentacaoProduto.findAll({
+            where: { produtoId: ids, quantidadeAtual: { [Op.ne]: null } },
+            attributes: ["produtoId", "quantidadeAtual", "quantidadeAbastecida", "retiradaProduto", "createdAt"],
+            include: [
+              {
+                model: Movimentacao,
+                where: { maquinaId: maquina.id },
+                attributes: [],
+              },
+            ],
+            order: [["createdAt", "DESC"]],
+            limit: 100,
+          }),
+        ]);
+        produtosDaMaquina = listaCadastro
+          .map((item) => {
+            const produto = produtos.find((p) => p.id === item.produtoId);
+            if (!produto) return null;
+            const estoqueItem = estoqueDeles.find((e) => e.produtoId === item.produtoId);
+            const anterior = anteriores.find((a) => a.produtoId === item.produtoId);
+            return {
+              produtoId: produto.id,
+              nome: produto.nome,
+              codigo: produto.codigo,
+              padrao: item.padrao ?? null,
+              naLoja: Number(estoqueItem?.quantidade || 0),
+              ficouNaUltima: anterior
+                ? Math.max(
+                    0,
+                    Number(anterior.quantidadeAtual) +
+                      Number(anterior.quantidadeAbastecida || 0) -
+                      Number(anterior.retiradaProduto || 0),
+                  )
+                : null,
+            };
+          })
+          .filter(Boolean);
+      }
       res.json({
         maquina,
         ultima,
+        produtosDaMaquina,
         produtoSugeridoId,
         fichasPendentes: await fichasPendentes(maquina.id),
         estoque: lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),

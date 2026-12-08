@@ -163,6 +163,14 @@ const Maquina = sequelize.define(
       comment:
         "Quando geradoraReceita=true: TROCADORA (só troca dinheiro por ficha) ou MAQUINA (jogo com prêmio)",
     },
+    produtosDaMaquina: {
+      type: DataTypes.JSON,
+      allowNull: false,
+      defaultValue: [],
+      field: "produtos_da_maquina",
+      comment:
+        "Máquina com mais de um produto: [{ produtoId, padrao }] (padrao opcional = quanto deve ter de cada um). Vazio = um produto só (campo nome)",
+    },
     entregaPremio: {
       type: DataTypes.BOOLEAN,
       allowNull: false,

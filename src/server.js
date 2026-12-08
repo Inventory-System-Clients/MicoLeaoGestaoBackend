@@ -703,6 +703,14 @@ const startServer = async () => {
           },
         ],
         [
+          "produtos_da_maquina",
+          {
+            type: DataTypes.JSON,
+            allowNull: false,
+            defaultValue: [],
+          },
+        ],
+        [
           "geradora_receita",
           {
             type: DataTypes.BOOLEAN,
@@ -745,6 +753,16 @@ const startServer = async () => {
           await queryInterface.addColumn("maquinas", nomeColuna, definicao);
           console.log(`✅ Coluna ${nomeColuna} adicionada às máquinas!`);
         }
+      }
+
+      // Máquina com mais de um produto: quanto tinha de cada um antes de abastecer
+      const colunasMovProdutos = await queryInterface.describeTable("movimentacao_produtos");
+      if (!colunasMovProdutos.quantidade_atual) {
+        await queryInterface.addColumn("movimentacao_produtos", "quantidade_atual", {
+          type: DataTypes.INTEGER,
+          allowNull: true,
+        });
+        console.log("✅ Coluna quantidade_atual adicionada em movimentacao_produtos!");
       }
     }
 

@@ -254,6 +254,10 @@ export const registrarMovimentacao = async (req, res) => {
           quantidadeSaiu,
           quantidadeAbastecida: p.quantidadeAbastecida || 0,
           retiradaProduto: p.retiradaProduto || 0,
+          quantidadeAtual:
+            p.quantidadeAtual !== undefined && p.quantidadeAtual !== null && p.quantidadeAtual !== ""
+              ? Math.max(0, parseInt(p.quantidadeAtual, 10) || 0)
+              : null,
         };
       });
 
@@ -265,7 +269,9 @@ export const registrarMovimentacao = async (req, res) => {
       const abastecida = produtos
         .filter((p) => p.produtoId && Number(p.quantidadeAbastecida) > 0)
         .sort((a, b) => Number(b.quantidadeAbastecida) - Number(a.quantidadeAbastecida))[0];
-      if (abastecida) {
+      // Máquina com mais de um produto mantém o nome do cadastro
+      const temVariosProdutos = (maquina.produtosDaMaquina || []).length > 0;
+      if (abastecida && !temVariosProdutos) {
         const produtoAbastecido = await Produto.findByPk(abastecida.produtoId, {
           attributes: ["nome"],
         });

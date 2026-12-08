@@ -3,6 +3,7 @@ import {
   Maquina,
   Loja,
   Movimentacao,
+  Produto,
   TransferenciaMaquina,
   Usuario,
 } from "../models/index.js";
@@ -10,6 +11,30 @@ import { sequelize } from "../database/connection.js";
 import { sincronizarProjetosDaMaquina } from "../services/projetoLojaMaquinas.js";
 
 const normalizarLojaId = (lojaId) => (lojaId ? lojaId : null);
+
+// Máquina com mais de um produto: lista [{ produtoId, padrao }] sem repetidos.
+// Padrão é opcional (inteiro >= 0 ou null). Lista vazia = um produto só.
+const normalizarProdutosDaMaquina = (lista) => {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set();
+  const resultado = [];
+  for (const item of lista) {
+    const produtoId = String(item?.produtoId || "").trim();
+    if (!produtoId || vistos.has(produtoId)) continue;
+    vistos.add(produtoId);
+    const padrao = parseInt(item?.padrao, 10);
+    resultado.push({ produtoId, padrao: Number.isFinite(padrao) && padrao >= 0 ? padrao : null });
+  }
+  return resultado;
+};
+
+// O "Produto" da máquina (campo nome) vira o primeiro da lista, pra quem só
+// olha o nome (cards, relatórios) continuar mostrando algo
+const nomeDoPrimeiroProduto = async (produtosDaMaquina) => {
+  if (!produtosDaMaquina.length) return null;
+  const produto = await Produto.findByPk(produtosDaMaquina[0].produtoId, { attributes: ["nome"] });
+  return produto?.nome || null;
+};
 
 // Máquina avulsa (Loja tipo AVULSA) é ponto de uma máquina só
 const erroAvulsaOcupada = async (lojaId, maquinaId, transaction) => {
@@ -173,6 +198,7 @@ export const criarMaquina = async (req, res) => {
       categoriaGeradora,
       telemetria,
       entregaPremio,
+      produtosDaMaquina,
     } = req.body;
 
     if (!codigo) {
@@ -226,9 +252,14 @@ export const criarMaquina = async (req, res) => {
     const valorJogadaFinal =
       camposGeradora.categoriaGeradora === "MAQUINA" ? valorJogada || null : null;
 
+    const listaProdutos =
+      entregaPremio === false || camposGeradora.categoriaGeradora === "TROCADORA"
+        ? []
+        : normalizarProdutosDaMaquina(produtosDaMaquina);
     const maquina = await Maquina.create({
       codigo,
-      nome: camposGeradora.nome,
+      nome: (await nomeDoPrimeiroProduto(listaProdutos)) || camposGeradora.nome,
+      produtosDaMaquina: listaProdutos,
       tipo,
       lojaId: lojaNormalizada,
       statusOperacao: statusFinal,
@@ -308,6 +339,7 @@ export const atualizarMaquina = async (req, res) => {
       categoriaGeradora,
       telemetria,
       entregaPremio,
+      produtosDaMaquina,
     } = req.body;
 
     // Verificar se novo código já existe em outra máquina
@@ -371,9 +403,18 @@ export const atualizarMaquina = async (req, res) => {
         ? valorJogada ?? maquina.valorJogada
         : null;
 
+    const entregaPremioFinal =
+      entregaPremio !== undefined ? Boolean(entregaPremio) : maquina.entregaPremio;
+    const listaProdutos =
+      entregaPremioFinal === false || camposGeradora.categoriaGeradora === "TROCADORA"
+        ? []
+        : produtosDaMaquina !== undefined
+          ? normalizarProdutosDaMaquina(produtosDaMaquina)
+          : maquina.produtosDaMaquina || [];
     await maquina.update({
       codigo: codigo ?? maquina.codigo,
-      nome: camposGeradora.nome,
+      nome: (await nomeDoPrimeiroProduto(listaProdutos)) || camposGeradora.nome,
+      produtosDaMaquina: listaProdutos,
       tipo: tipo ?? maquina.tipo,
       lojaId: lojaNormalizada,
       statusOperacao: statusFinal,

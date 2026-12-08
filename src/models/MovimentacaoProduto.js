@@ -38,6 +38,13 @@ const MovimentacaoProduto = sequelize.define(
       defaultValue: 0,
       comment: "Quantidade deste produto que foi abastecida",
     },
+    quantidadeAtual: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "quantidade_atual",
+      comment:
+        "Quanto tinha deste produto na máquina antes de abastecer (máquina com mais de um produto)",
+    },
     retiradaProduto: {
       type: DataTypes.INTEGER,
       allowNull: false,
