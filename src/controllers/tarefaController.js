@@ -6,6 +6,7 @@ import {
   Maquina,
   ContaPagar,
   ExtintorLoja,
+  Envio,
 } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
 import { sequelize } from "../database/connection.js";
@@ -109,6 +110,27 @@ export const nomesDasPessoas = async (tarefas) => {
   return new Map(usuarios.map((u) => [String(u.id), u.toJSON()]));
 };
 
+// Excluir tarefa: só Admin/Dev (ou quem ganhou "tarefas.excluir"). Não exclui
+// o que voltaria sozinho ou o que excluir não desfaz (ver motivoParaNaoExcluir).
+const podeExcluirTarefas = (usuario) => temAcao(usuario, "tarefas.excluir");
+// Tipos cujo "Feito" já mexeu em outra coisa (máquina, conta, extintor, loja)
+const TIPOS_COM_EFEITO = ["TRANSFERIR_MAQUINA", "STATUS_MAQUINA", "PRECO_MAQUINA", "PAGAR_CONTA", "TROCAR_EXTINTOR", "RENOVAR_CONTRATO"];
+const motivoParaNaoExcluir = (json, ligacao) => {
+  if (ligacao.controladaPelaOrigem) {
+    return `Esta tarefa é de ${ligacao.origemNome || "outro lugar"}: exclua ou cancele por lá.`;
+  }
+  if (json.automatica) {
+    return "Tarefa automática (extintor/contrato): ela voltaria sozinha. Use Cancelar ou resolva o extintor/contrato.";
+  }
+  if (json.repeticaoId) {
+    return "Este dia faz parte de uma tarefa que se repete: ele voltaria sozinho. Use Cancelar neste dia ou mude a repetição.";
+  }
+  if (json.status === "FEITA" && TIPOS_COM_EFEITO.includes(json.tipo)) {
+    return `Esta tarefa já foi feita e mudou outra coisa (${json.resultado?.mensagem || "a ação dela"}). Excluir não desfaz isso.`;
+  }
+  return null;
+};
+
 const formatar = (tarefa, usuario, nomes = null) => {
   const json = tarefa.toJSON();
   const gestor = ehGestorDeTarefas(usuario);
@@ -153,6 +175,7 @@ const formatar = (tarefa, usuario, nomes = null) => {
           (gestor && ["PENDENTE", "ACEITA", "RECUSADA"].includes(json.status))),
       editar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
       cancelar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
+      excluir: podeExcluirTarefas(usuario) && !motivoParaNaoExcluir(json, ligacao),
     },
   };
 };
@@ -706,6 +729,33 @@ const tarefaController = {
       res.json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
     } catch (error) {
       responder(res, error, "Erro ao cancelar tarefa");
+    }
+  },
+
+  // Excluir de vez (Admin/Dev). Recusa com explicação o que voltaria sozinho,
+  // o que é controlado pela origem e o que já mudou outra coisa.
+  async excluir(req, res) {
+    try {
+      const usuario = req.usuario;
+      if (!podeExcluirTarefas(usuario)) throw erroTarefa(403, "Você não pode excluir tarefas.");
+      const tarefa = await carregarTarefa(req.params.id);
+      const json = tarefa.toJSON();
+      const motivo = motivoParaNaoExcluir(json, ligacaoDaTarefa(json));
+      if (motivo) throw erroTarefa(409, motivo);
+      // Visita com envios: quem leva o envio é a pessoa da visita
+      const envios = await Envio.count({ where: { tarefaId: tarefa.id } });
+      if (envios > 0) {
+        throw erroTarefa(
+          409,
+          `Esta visita leva ${envios} envio(s): o envio mostra quem leva por ela. Exclua ou mude o envio antes, ou use Cancelar.`,
+        );
+      }
+      const codigo = tarefa.codigo;
+      await tarefa.destroy();
+      console.log(`🗑️ Tarefa ${codigo} (${json.titulo}) excluída por ${usuario.nome || usuario.id}`);
+      res.json({ ok: true, mensagem: `${codigo} excluída.` });
+    } catch (error) {
+      responder(res, error, "Erro ao excluir tarefa");
     }
   },
 

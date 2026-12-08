@@ -21,5 +21,7 @@ router.post("/:id/aceitar", autenticar, tarefaController.aceitar);
 router.post("/:id/recusar", autenticar, tarefaController.recusar);
 router.post("/:id/feito", autenticar, tarefaController.feito);
 router.post("/:id/cancelar", autenticar, tarefaController.cancelar);
+// Excluir de vez: Admin/Dev ou quem ganhou "tarefas.excluir" (o controller confere)
+router.delete("/:id", autenticar, tarefaController.excluir);
 
 export default router;

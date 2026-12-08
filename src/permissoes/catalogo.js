@@ -1281,6 +1281,12 @@ export const CATALOGO = [
         telas: ["/calendario"],
         requer: ["tarefas.minhas"],
       },
+      {
+        chave: "tarefas.excluir",
+        nome: "Excluir tarefa de vez",
+        rotas: ["DELETE /api/tarefas/:id"],
+        requer: ["tarefas.minhas"],
+      },
     ],
   },
   {
