@@ -165,6 +165,12 @@ const startServer = async () => {
         });
         console.log("✅ Coluna produto_id adicionada em maquinas!");
       }
+      // Tarefa ligada a uma campanha (09/12/2026). Antes das consultas de Tarefa.
+      const colunasTarefas = await sequelize.getQueryInterface().describeTable("tarefas");
+      if (!colunasTarefas.campanha_id) {
+        await sequelize.getQueryInterface().addColumn("tarefas", "campanha_id", { type: DataTypes.UUID, allowNull: true });
+        console.log("✅ Coluna campanha_id adicionada em tarefas!");
+      }
     }
     // Liga as máquinas que ainda não têm produto_id e acerta o nome das
     // ligadas (idempotente: só mexe no que está diferente)

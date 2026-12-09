@@ -143,6 +143,12 @@ const Tarefa = sequelize.define(
       allowNull: true,
       field: "repeticao_id",
     },
+    // Campanha a que a tarefa pertence (tarefa criada pela tela da campanha)
+    campanhaId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: "campanha_id",
+    },
     // Visita à loja (tipo VISITAR_LOJA): o que aconteceu lá
     // { chegadaEm, chegadaOrigem, saidaEm, maquinasConcluidas: [{ maquinaId, em }] }
     visita: {

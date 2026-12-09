@@ -70,6 +70,11 @@ import MetaLoja from "./MetaLoja.js";
 import ComissaoMeta from "./ComissaoMeta.js";
 import LancamentoMeta from "./LancamentoMeta.js";
 import Tarefa from "./Tarefa.js";
+import Campanha from "./Campanha.js";
+import CampanhaPessoa from "./CampanhaPessoa.js";
+import CampanhaVeiculo from "./CampanhaVeiculo.js";
+import CampanhaCusto from "./CampanhaCusto.js";
+import CampanhaMaquina from "./CampanhaMaquina.js";
 import TarefaRepeticao from "./TarefaRepeticao.js";
 import Perfil from "./Perfil.js";
 import Configuracao from "./Configuracao.js";
@@ -569,6 +574,23 @@ Tarefa.belongsTo(Usuario, { foreignKey: "responsavelId", as: "responsavel" });
 Tarefa.belongsTo(Usuario, { foreignKey: "feitaPorId", as: "feitaPor" });
 Tarefa.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
 Tarefa.belongsTo(TarefaRepeticao, { foreignKey: "repeticaoId", as: "repeticao", constraints: false });
+
+// Campanhas (evento com período, custos e máquinas)
+Campanha.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor", constraints: false });
+Campanha.belongsTo(Usuario, { foreignKey: "responsavelId", as: "responsavel", constraints: false });
+Campanha.hasMany(CampanhaPessoa, { foreignKey: "campanhaId", as: "pessoas", onDelete: "CASCADE" });
+Campanha.hasMany(CampanhaVeiculo, { foreignKey: "campanhaId", as: "veiculos", onDelete: "CASCADE" });
+Campanha.hasMany(CampanhaCusto, { foreignKey: "campanhaId", as: "custos", onDelete: "CASCADE" });
+Campanha.hasMany(CampanhaMaquina, { foreignKey: "campanhaId", as: "maquinas", onDelete: "CASCADE" });
+Campanha.hasMany(Tarefa, { foreignKey: "campanhaId", as: "tarefas", constraints: false });
+Tarefa.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha", constraints: false });
+CampanhaPessoa.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
+CampanhaPessoa.belongsTo(Usuario, { foreignKey: "usuarioId", as: "usuario" });
+CampanhaVeiculo.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
+CampanhaVeiculo.belongsTo(Veiculo, { foreignKey: "veiculoId", as: "veiculo" });
+CampanhaCusto.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
+CampanhaMaquina.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
+CampanhaMaquina.belongsTo(Maquina, { foreignKey: "maquinaId", as: "maquina" });
 TarefaRepeticao.hasMany(Tarefa, { foreignKey: "repeticaoId", as: "tarefas", constraints: false });
 TarefaRepeticao.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
 TarefaRepeticao.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
@@ -891,6 +913,11 @@ export {
   LancamentoMeta,
   Tarefa,
   TarefaRepeticao,
+  Campanha,
+  CampanhaPessoa,
+  CampanhaVeiculo,
+  CampanhaCusto,
+  CampanhaMaquina,
   PeriodoCalendario,
   Perfil,
   Configuracao,

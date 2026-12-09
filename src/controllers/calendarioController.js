@@ -11,6 +11,7 @@ import {
   Roteiro,
   Usuario,
   ProjetoLoja,
+  Campanha,
   TransferenciaMaquina,
   GastoVariavel,
   Compra,
@@ -126,12 +127,14 @@ const calendarioController = {
         transferencias,
         gastos,
         compras,
+        campanhas,
       ] = await Promise.all([
         Tarefa.findAll({
           where: { [Op.and]: filtroPeriodoTarefa(inicio, fim), status: { [Op.ne]: "CANCELADA" } },
           include: [
             { model: Usuario, as: "responsavel", attributes: ["id", "nome"] },
             { model: Usuario, as: "criadoPor", attributes: ["id", "nome"] },
+            { model: Campanha, as: "campanha", attributes: ["id", "nome"], required: false },
           ],
         }),
         PeriodoCalendario.findAll({
@@ -192,6 +195,11 @@ const calendarioController = {
           attributes: ["id", "numeroPedido", "dataCompra", "status"],
           include: [{ model: Fornecedor, as: "fornecedor", attributes: ["id", "nome"] }],
         }),
+        // Campanhas: o período inteiro (início → fim)
+        Campanha.findAll({
+          where: { dataInicio: { [Op.lte]: fim }, dataFim: { [Op.gte]: inicio }, status: { [Op.ne]: "CANCELADA" } },
+          attributes: ["id", "nome", "dataInicio", "dataFim", "status"],
+        }),
       ]);
 
       const nomesPessoas = await nomesDasPessoas(tarefas);
@@ -209,14 +217,23 @@ const calendarioController = {
           id: `tarefa-${tarefa.id}`,
           categoria: "tarefa",
           titulo: `${tarefa.codigo} · ${tarefa.titulo}`,
-          detalhe: `${paraQuem(tarefa)} · ${STATUS_TAREFA[tarefa.status] || tarefa.status}`,
+          detalhe: `${paraQuem(tarefa)} · ${STATUS_TAREFA[tarefa.status] || tarefa.status}${tarefa.campanha ? ` · Campanha: ${tarefa.campanha.nome}` : ""}`,
           data: tarefa.data,
           dataFim: tarefa.dataFim || undefined,
           status: tarefa.status,
           atrasada: ["PENDENTE", "ACEITA", "RECUSADA"].includes(tarefa.status) && prazoDaTarefa(tarefa) < hoje,
           tarefaId: tarefa.id,
           // Ligada a malote/manutenção/projeto: abre lá
-          link: ligacaoDaTarefa(tarefa).origemLink || "/tarefas",
+          link: ligacaoDaTarefa(tarefa).origemLink || (tarefa.campanha ? `/campanhas/${tarefa.campanha.id}` : "/tarefas"),
+        })),
+        ...campanhas.map((campanha) => ({
+          id: `campanha-${campanha.id}`,
+          categoria: "campanha",
+          titulo: `Campanha: ${campanha.nome}`,
+          data: campanha.dataInicio,
+          dataFim: campanha.dataFim !== campanha.dataInicio ? campanha.dataFim : undefined,
+          status: campanha.status,
+          link: `/campanhas/${campanha.id}`,
         })),
         ...periodos.map((periodo) => ({
           id: `periodo-${periodo.id}`,

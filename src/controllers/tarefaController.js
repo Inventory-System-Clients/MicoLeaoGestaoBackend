@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import {
   Tarefa,
+  Campanha,
   Usuario,
   Loja,
   Maquina,
@@ -477,6 +478,14 @@ const tarefaController = {
       const pessoas = (await lerPessoas(req.body)) || [];
       const responsavel = pessoas[0] || null;
 
+      // Tarefa criada pela tela da campanha fica ligada a ela
+      let campanhaId = null;
+      if (req.body.campanhaId) {
+        const campanha = await Campanha.findByPk(req.body.campanhaId, { attributes: ["id"] });
+        if (!campanha) throw erroTarefa(400, "Campanha não encontrada.");
+        campanhaId = campanha.id;
+      }
+
       const preparada = await acao.preparar(dados || {});
       const tituloFinal = String(titulo || "").trim() || preparada.titulo;
       if (!tituloFinal) throw erroTarefa(400, "Escreva o que precisa ser feito.");
@@ -506,6 +515,7 @@ const tarefaController = {
         dataFim: ultimoDia,
         hora,
         lojaId: preparada.lojaId,
+        campanhaId,
         criadoPorId: usuario.id,
         responsavelId: responsavel?.id || null,
         pessoasIds: pessoas.map((p) => String(p.id)),
