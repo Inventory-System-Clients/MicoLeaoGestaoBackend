@@ -1427,6 +1427,30 @@ export const CATALOGO = [
     ],
   },
   {
+    area: "vendpago",
+    nome: "Vending Pago (terminais VendTEF)",
+    acoes: [
+      {
+        chave: "vendpago.ver",
+        nome: "Vending Pago: ver terminais, status e faturamento",
+        rotas: ["GET /api/vendpago/painel", "GET /api/vendpago/faturamento"],
+        telas: ["/vending-pago"],
+      },
+      {
+        chave: "vendpago.importar",
+        nome: "Vending Pago: trazer os dados do VendTEF (atalho)",
+        rotas: ["POST /api/vendpago/importar"],
+        requer: ["vendpago.ver"],
+      },
+      {
+        chave: "vendpago.vincular",
+        nome: "Vending Pago: ligar terminal a uma máquina",
+        rotas: ["PUT /api/vendpago/terminais/:tid/maquina"],
+        requer: ["vendpago.ver"],
+      },
+    ],
+  },
+  {
     area: "blynk",
     nome: "Blynk (trocadoras de ficha)",
     acoes: [

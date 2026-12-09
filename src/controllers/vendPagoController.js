@@ -1,0 +1,387 @@
+import { Op } from "sequelize";
+import { sequelize } from "../database/connection.js";
+import { Loja, LogAtividade, Maquina, Usuario, VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
+
+// Tela Vending Pago (terminais do VendTEF). O sistema NÃO entra no portal da
+// VendPago: quem traz os dados é o atalho (favorito) que o admin clica estando
+// logado no VendTEF. O atalho lê os terminais e o faturamento diário com o
+// login da própria pessoa e manda para a tela do Mico Leão, que chama
+// POST /api/vendpago/importar. Valores em centavos.
+
+class ErroVendPago extends Error {
+  constructor(mensagem, status = 400) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+const responderErro = (res, err, contexto) => {
+  if (err instanceof ErroVendPago) return res.status(err.status).json({ error: err.message });
+  console.error(`Erro ao ${contexto} (Vending Pago):`, err);
+  return res.status(500).json({ error: `Erro ao ${contexto}.` });
+};
+
+const hoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const somarDias = (dataIso, dias) => {
+  const d = new Date(`${dataIso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
+const inicioDoMes = (dataIso) => `${dataIso.slice(0, 7)}-01`;
+const mesAnterior = (dataIso) => {
+  const [a, m] = dataIso.slice(0, 7).split("-").map(Number);
+  return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
+};
+const fimDoMes = (mes) => {
+  const [a, m] = mes.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+};
+
+// Nome do terminal comparável (o portal manda espaços sobrando)
+const chaveNome = (nome) =>
+  String(nome || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+const inteiro = (v) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? n : 0;
+};
+const texto = (v, max) => {
+  const s = String(v ?? "").replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, max) : null;
+};
+const dataOuNulo = (v) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+// "01/12/2026" -> "2026-12-01"
+const diaIso = (v) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || "").trim());
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null;
+};
+
+const SAUDES = ["operating", "attention", "critical", "notOperating"];
+
+// Liga sozinho pelo código da máquina escrito no nome do terminal
+// (palavra inteira do nome igual ao código, com pelo menos 3 caracteres e um número)
+const sugerirMaquina = (nome, maquinas) => {
+  const palavras = new Set(
+    String(nome || "")
+      .toUpperCase()
+      .split(/[^0-9A-Z]+/)
+      .filter((p) => p.length >= 3 && /\d/.test(p)),
+  );
+  if (!palavras.size) return null;
+  const achadas = maquinas.filter((m) => palavras.has(String(m.codigo || "").trim().toUpperCase()));
+  return achadas.length === 1 ? achadas[0] : null;
+};
+
+const maquinasGeradoras = () =>
+  Maquina.findAll({
+    where: { ativo: true, geradoraReceita: true },
+    attributes: ["id", "codigo", "nome", "lojaId", "categoriaGeradora"],
+    include: [{ model: Loja, as: "loja", attributes: ["id", "nome"] }],
+    order: [["codigo", "ASC"]],
+  });
+
+const somarLinhas = (linhas) =>
+  linhas.reduce(
+    (t, l) => ({
+      total: t.total + l.total,
+      dinheiro: t.dinheiro + l.dinheiro,
+      cartao: t.cartao + l.credito + l.debito,
+      credito: t.credito + l.credito,
+      debito: t.debito + l.debito,
+      pix: t.pix + l.pix,
+      outros: t.outros + l.outros,
+      vendas: t.vendas + l.qtdDinheiro + l.qtdCredito + l.qtdDebito + l.qtdPix + l.qtdOutros,
+    }),
+    { total: 0, dinheiro: 0, cartao: 0, credito: 0, debito: 0, pix: 0, outros: 0, vendas: 0 },
+  );
+
+const ultimaImportacao = async () => {
+  const log = await LogAtividade.findOne({
+    where: { acao: "IMPORTAR_VENDPAGO" },
+    order: [["createdAt", "DESC"]],
+  });
+  if (!log) return null;
+  const usuario = log.usuarioId ? await Usuario.findByPk(log.usuarioId, { attributes: ["nome"] }) : null;
+  return { em: log.createdAt, por: usuario?.nome || null, detalhes: log.detalhes || null };
+};
+
+// GET /api/vendpago/painel
+export const painel = async (req, res) => {
+  try {
+    const hj = hoje();
+    const ontem = somarDias(hj, -1);
+    const mes = hj.slice(0, 7);
+    const mesAnt = mesAnterior(hj);
+    const desde = `${mesAnt}-01`;
+
+    const [terminais, linhas, maquinas, importacao] = await Promise.all([
+      VendPagoTerminal.findAll({
+        include: [
+          {
+            model: Maquina,
+            as: "maquina",
+            attributes: ["id", "codigo", "nome", "lojaId"],
+            include: [{ model: Loja, as: "loja", attributes: ["id", "nome"] }],
+          },
+        ],
+        order: [["nome", "ASC"]],
+      }),
+      VendPagoFaturamentoDia.findAll({ where: { dia: { [Op.gte]: desde } }, raw: true }),
+      maquinasGeradoras(),
+      ultimaImportacao(),
+    ]);
+
+    const porTid = new Map();
+    const semTerminal = new Map();
+    for (const l of linhas) {
+      if (l.tid == null) {
+        semTerminal.set(l.nome, (semTerminal.get(l.nome) || 0) + l.total);
+        continue;
+      }
+      if (!porTid.has(l.tid)) porTid.set(l.tid, []);
+      porTid.get(l.tid).push(l);
+    }
+
+    const resumo = (lista) => ({
+      hoje: somarLinhas(lista.filter((l) => l.dia === hj)),
+      ontem: somarLinhas(lista.filter((l) => l.dia === ontem)),
+      mes: somarLinhas(lista.filter((l) => l.dia.startsWith(mes))),
+      mesAnterior: somarLinhas(lista.filter((l) => l.dia.startsWith(mesAnt))),
+    });
+
+    const lista = terminais.map((t) => {
+      const json = t.toJSON();
+      return { ...json, faturamento: resumo(porTid.get(t.tid) || []) };
+    });
+
+    const contagem = Object.fromEntries(SAUDES.map((s) => [s, 0]));
+    for (const t of lista) if (contagem[t.saude] !== undefined) contagem[t.saude] += 1;
+
+    res.json({
+      hoje: hj,
+      mes,
+      mesAnterior: mesAnt,
+      importacao,
+      contagem: { ...contagem, total: lista.length, online: lista.filter((t) => t.conexao === "online").length },
+      totais: resumo(linhas),
+      terminais: lista,
+      relatorioSemTerminal: [...semTerminal.entries()].map(([nome, total]) => ({ nome, total })),
+      maquinas: maquinas.map((m) => ({
+        id: m.id,
+        codigo: m.codigo,
+        nome: m.nome,
+        categoria: m.categoriaGeradora,
+        lojaNome: m.loja?.nome || null,
+      })),
+    });
+  } catch (err) {
+    responderErro(res, err, "carregar o painel");
+  }
+};
+
+// GET /api/vendpago/faturamento?inicio=&fim=&tid=
+export const faturamento = async (req, res) => {
+  try {
+    const hj = hoje();
+    const inicio = diaIso(req.query.inicio) || inicioDoMes(hj);
+    const fim = diaIso(req.query.fim) || hj;
+    if (fim < inicio) throw new ErroVendPago("O fim não pode ser antes do início.");
+    const where = { dia: { [Op.between]: [inicio, fim] } };
+    if (req.query.tid) where.tid = inteiro(req.query.tid);
+    const linhas = await VendPagoFaturamentoDia.findAll({ where, raw: true, order: [["dia", "ASC"]] });
+
+    const porDia = new Map();
+    for (const l of linhas) {
+      if (!porDia.has(l.dia)) porDia.set(l.dia, []);
+      porDia.get(l.dia).push(l);
+    }
+    const dias = [];
+    for (let d = inicio; d <= fim; d = somarDias(d, 1)) {
+      dias.push({ dia: d, ...somarLinhas(porDia.get(d) || []) });
+      if (dias.length > 800) throw new ErroVendPago("Período grande demais (máximo ~2 anos).");
+    }
+    res.json({ inicio, fim, dias, total: somarLinhas(linhas) });
+  } catch (err) {
+    responderErro(res, err, "carregar o faturamento");
+  }
+};
+
+// POST /api/vendpago/importar
+// { terminais: [detalhe do VendTEF], faturamento: [{ mes: "2026-12", vendas: [...] }] }
+export const importar = async (req, res) => {
+  try {
+    const terminaisRecebidos = Array.isArray(req.body?.terminais) ? req.body.terminais : [];
+    const meses = Array.isArray(req.body?.faturamento) ? req.body.faturamento : [];
+    if (!terminaisRecebidos.length && !meses.length) {
+      throw new ErroVendPago("Nada para importar: abra o VendTEF logado e clique no atalho de novo.");
+    }
+    if (terminaisRecebidos.length > 2000) throw new ErroVendPago("Terminais demais numa importação.");
+
+    const agora = new Date();
+    const maquinas = await maquinasGeradoras();
+    const resultado = { terminais: 0, novos: 0, ligadosPeloNome: 0, dias: 0, meses: [] };
+
+    await sequelize.transaction(async (transaction) => {
+      for (const t of terminaisRecebidos) {
+        const tid = inteiro(t?.tid);
+        const nome = texto(t?.nome, 150);
+        if (!tid || !nome) continue;
+        const dados = {
+          nome,
+          saude: SAUDES.includes(t.health) ? t.health : null,
+          conexao: texto(t.connectionStatus, 20),
+          situacao: texto(t.status, 80),
+          nserial: texto(t.nserial, 40),
+          matricula: texto(t.matricula, 40),
+          macAddress: texto(t.mac_address, 40),
+          versaoAutomacao: texto(t.versao_automacao, 60),
+          versaoAdaptador: texto(t.versao_adaptador, 60),
+          valorCentavos: t.valor != null ? inteiro(t.valor) : null,
+          reiniciouEm: texto(t.reiniciou, 30),
+          ultimaComunicacao: dataOuNulo(t.lastCommunicationAt || t.atualizado),
+          ultimaVenda: dataOuNulo(t.lastSaleAt),
+          ultimasTransacoes: (Array.isArray(t.ultimasTransacoes) ? t.ultimasTransacoes : []).slice(0, 20).map((v) => ({
+            data: dataOuNulo(String(v?.dataVenda || "").replace(/\//g, "-").replace(" ", "T") + "-03:00"),
+            produto: texto(v?.produto, 80),
+            valor: inteiro(v?.valorCents),
+          })),
+          importadoEm: agora,
+        };
+        const existente = await VendPagoTerminal.findByPk(tid, { transaction });
+        if (existente) {
+          // Já conhecido: a máquina ligada (ou desligada de propósito) fica
+          await existente.update(dados, { transaction });
+        } else {
+          // Terminal novo: tenta ligar pelo código da máquina no nome
+          const ocupadas = new Set(
+            (await VendPagoTerminal.findAll({ attributes: ["maquinaId"], where: { maquinaId: { [Op.ne]: null } }, transaction })).map((x) => x.maquinaId),
+          );
+          const achada = sugerirMaquina(nome, maquinas);
+          const sugestao = achada && !ocupadas.has(achada.id) ? achada : null;
+          if (sugestao) resultado.ligadosPeloNome += 1;
+          await VendPagoTerminal.create(
+            { tid, ...dados, maquinaId: sugestao?.id || null, ligadaPeloNome: Boolean(sugestao) },
+            { transaction },
+          );
+          resultado.novos += 1;
+        }
+        resultado.terminais += 1;
+      }
+
+      // tid de cada nome (o relatório só traz o nome)
+      const todos = await VendPagoTerminal.findAll({ attributes: ["tid", "nome"], transaction });
+      const tidPorNome = new Map(todos.map((t) => [chaveNome(t.nome), t.tid]));
+
+      for (const bloco of meses.slice(0, 24)) {
+        const mes = /^\d{4}-\d{2}$/.test(String(bloco?.mes || "")) ? bloco.mes : null;
+        if (!mes || !Array.isArray(bloco.vendas)) continue;
+        const somado = new Map();
+        for (const v of bloco.vendas) {
+          const dia = diaIso(v?.dia);
+          const nome = texto(v?.nome, 150);
+          if (!dia || !nome || !dia.startsWith(mes)) continue;
+          const chave = `${dia}|${nome}`;
+          const linha = somado.get(chave) || {
+            dia,
+            nome,
+            tid: tidPorNome.get(chaveNome(nome)) ?? null,
+            dinheiro: 0,
+            qtdDinheiro: 0,
+            credito: 0,
+            qtdCredito: 0,
+            debito: 0,
+            qtdDebito: 0,
+            pix: 0,
+            qtdPix: 0,
+            outros: 0,
+            qtdOutros: 0,
+          };
+          linha.dinheiro += inteiro(v.cash);
+          linha.qtdDinheiro += inteiro(v.cash_count);
+          linha.credito += inteiro(v.credito);
+          linha.qtdCredito += inteiro(v.credito_count);
+          linha.debito += inteiro(v.debito);
+          linha.qtdDebito += inteiro(v.debito_count);
+          linha.pix += inteiro(v.pix);
+          linha.qtdPix += inteiro(v.pix_count);
+          linha.outros += inteiro(v.pl);
+          linha.qtdOutros += inteiro(v.pl_count);
+          somado.set(chave, linha);
+        }
+        const linhas = [...somado.values()].map((l) => ({
+          ...l,
+          total: l.dinheiro + l.credito + l.debito + l.pix + l.outros,
+        }));
+        // O mês importado substitui o que havia dele
+        await VendPagoFaturamentoDia.destroy({
+          where: { dia: { [Op.between]: [`${mes}-01`, fimDoMes(mes)] } },
+          transaction,
+        });
+        if (linhas.length) await VendPagoFaturamentoDia.bulkCreate(linhas, { transaction });
+        resultado.dias += linhas.length;
+        resultado.meses.push(mes);
+      }
+
+      await LogAtividade.create(
+        {
+          usuarioId: req.usuario.id,
+          acao: "IMPORTAR_VENDPAGO",
+          entidade: "VendPagoTerminal",
+          entidadeId: null,
+          detalhes: resultado,
+          ip: req.ip,
+        },
+        { transaction },
+      );
+    });
+
+    res.json({
+      ...resultado,
+      mensagem: `${resultado.terminais} terminais e ${resultado.dias} linhas de faturamento (${
+        resultado.meses.join(", ") || "sem faturamento"
+      }) trazidos do VendTEF.`,
+    });
+  } catch (err) {
+    responderErro(res, err, "importar os dados do VendTEF");
+  }
+};
+
+// PUT /api/vendpago/terminais/:tid/maquina  { maquinaId | null }
+export const ligarMaquina = async (req, res) => {
+  try {
+    const terminal = await VendPagoTerminal.findByPk(inteiro(req.params.tid));
+    if (!terminal) throw new ErroVendPago("Terminal não encontrado.", 404);
+    const maquinaId = req.body?.maquinaId || null;
+    if (maquinaId) {
+      const maquina = await Maquina.findByPk(maquinaId, { attributes: ["id", "geradoraReceita", "ativo"] });
+      if (!maquina || !maquina.ativo) throw new ErroVendPago("Máquina não encontrada.");
+      if (!maquina.geradoraReceita) throw new ErroVendPago("Escolha uma máquina que gera dinheiro.");
+      const outro = await VendPagoTerminal.findOne({ where: { maquinaId, tid: { [Op.ne]: terminal.tid } } });
+      if (outro) throw new ErroVendPago(`Essa máquina já está ligada ao terminal "${outro.nome}".`);
+    }
+    await terminal.update({ maquinaId, ligadaPeloNome: false });
+    await LogAtividade.create({
+      usuarioId: req.usuario.id,
+      acao: "LIGAR_TERMINAL_VENDPAGO",
+      entidade: "VendPagoTerminal",
+      entidadeId: null,
+      detalhes: { tid: terminal.tid, nome: terminal.nome, maquinaId },
+      ip: req.ip,
+    });
+    res.json({ ok: true, tid: terminal.tid, maquinaId });
+  } catch (err) {
+    responderErro(res, err, "ligar o terminal à máquina");
+  }
+};
+
+export default { painel, faturamento, importar, ligarMaquina };
