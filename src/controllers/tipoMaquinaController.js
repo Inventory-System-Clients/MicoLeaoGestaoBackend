@@ -28,7 +28,25 @@ export const listarTiposMaquina = async (req, res) => {
           maquinas: await contarMaquinasDoTipo(tipo.nome),
         })),
       );
-      return res.json(comUso);
+      // Tipos escritos nas máquinas (ativas) que não são nenhum do cadastro:
+      // grafia diferente ou máquina sem tipo. Servem para conferir o padrão.
+      const cadastrados = new Set(comUso.map((tipo) => tipo.nome));
+      const usados = await Maquina.findAll({
+        where: { ativo: true },
+        attributes: ["tipo", [sequelize.fn("COUNT", sequelize.col("id")), "total"]],
+        group: ["tipo"],
+        raw: true,
+      });
+      const foraDoCadastro = usados
+        .filter((linha) => !cadastrados.has(linha.tipo))
+        .map((linha) => ({
+          id: `fora:${linha.tipo ?? ""}`,
+          nome: linha.tipo || "",
+          maquinas: Number(linha.total) || 0,
+          foraDoCadastro: true,
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      return res.json([...comUso, ...foraDoCadastro]);
     }
 
     res.json(tipos);
