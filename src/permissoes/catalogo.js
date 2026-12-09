@@ -1392,6 +1392,30 @@ export const CATALOGO = [
     ],
   },
   {
+    area: "blynk",
+    nome: "Blynk (trocadoras de ficha)",
+    acoes: [
+      {
+        chave: "blynk.ver",
+        nome: "Blynk: ver trocadoras, faturamento, últimas vendas e fichas",
+        rotas: ["GET /api/blynk/painel", "GET /api/blynk/lojas/:lojaId/ultimas-vendas"],
+        telas: ["/blynk"],
+      },
+      {
+        chave: "blynk.vincular",
+        nome: "Blynk: ligar a trocadora certa a cada loja",
+        rotas: ["PUT /api/blynk/lojas/:lojaId/trocadora"],
+        requer: ["blynk.ver"],
+      },
+      {
+        chave: "blynk.reiniciar",
+        nome: "Blynk: reiniciar trocadora (máquina, hopper e noteiro) de verdade, à distância",
+        rotas: ["POST /api/blynk/lojas/:lojaId/reiniciar", "GET /api/blynk/lojas/:lojaId/reinicio"],
+        requer: ["blynk.ver"],
+      },
+    ],
+  },
+  {
     area: "usuarios",
     nome: "Usuários",
     acoes: [

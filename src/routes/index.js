@@ -52,6 +52,7 @@ import tarefaRoutes from "./tarefa.routes.js";
 import agendaRoutes from "./agenda.routes.js";
 import calendarioRoutes from "./calendario.routes.js";
 import maloteRoutes from "./malote.routes.js";
+import blynkRoutes from "./blynk.routes.js";
 import { bloquearSeModoSegurancaAtivo } from "../middlewares/modoSeguranca.js";
 const router = express.Router();
 
@@ -115,5 +116,6 @@ router.use("/tarefas", tarefaRoutes);
 router.use("/agenda", agendaRoutes);
 router.use("/calendario", calendarioRoutes);
 router.use("/malotes", maloteRoutes);
+router.use("/blynk", blynkRoutes);
 
 export default router;

@@ -135,6 +135,16 @@ const startServer = async () => {
     // Para evitar erros de sintaxe SQL ao adicionar constraints
     await sequelize.sync();
     console.log("✅ Database sincronizado!");
+    {
+      // Trocadora do Blynk vinculada à loja (tela Blynk). Logo após o sync:
+      // qualquer consulta de Loja já lê essa coluna.
+      const { DataTypes } = await import("sequelize");
+      const colunas = await sequelize.getQueryInterface().describeTable("lojas");
+      if (!colunas.blynk_device_id) {
+        await sequelize.getQueryInterface().addColumn("lojas", "blynk_device_id", { type: DataTypes.STRING(30), allowNull: true });
+        console.log("✅ Coluna blynk_device_id adicionada em lojas!");
+      }
+    }
     // Extintor e contrato vencendo viram tarefa (Análise > Tarefas)
     agendarTarefasAutomaticas();
 
@@ -641,6 +651,14 @@ const startServer = async () => {
       // Mudança feita por outra instância do servidor chega em até 1 minuto
       const { recarregarPerfis } = await import("./permissoes/perfisCache.js");
       setInterval(() => recarregarPerfis().catch((e) => console.error("[perfis] recarregar:", e.message)), 60000).unref();
+      // Blynk: grava o dia de cada trocadora a cada 20 min (histórico por dia
+      // da tela Blynk). Só com BLYNK_EMAIL/BLYNK_PASSWORD e fora do simulado.
+      const { registrarLeiturasBlynk } = await import("./controllers/blynkController.js");
+      setInterval(
+        () => registrarLeiturasBlynk().catch((e) => console.error("[Blynk] leitura automática:", e.message)),
+        20 * 60 * 1000,
+      ).unref();
+      setTimeout(() => registrarLeiturasBlynk().catch((e) => console.error("[Blynk] leitura automática:", e.message)), 60000).unref();
       // Configurações (Desenvolvimento → Configurações): mesmo esquema
       const { recarregarConfiguracoes } = await import("./services/configuracoes.js");
       await recarregarConfiguracoes();

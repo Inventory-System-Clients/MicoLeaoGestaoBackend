@@ -95,6 +95,13 @@ const Loja = sequelize.define(
       allowNull: true,
       field: "estoque_loja_id",
     },
+    // Trocadora de fichas da loja no Blynk (blynk.cloud). Vazio: casa pelo
+    // nome da loja com o nome do dispositivo (ver services/blynkService.js).
+    blynkDeviceId: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
+      field: "blynk_device_id",
+    },
     valorFichaPadrao: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,
