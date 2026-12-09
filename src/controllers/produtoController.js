@@ -1,5 +1,5 @@
 import { Op } from "sequelize";
-import { CategoriaProduto, Produto, ProdutoCustoHistorico, SubcategoriaProduto, Usuario } from "../models/index.js";
+import { CategoriaProduto, Maquina, Produto, ProdutoCustoHistorico, SubcategoriaProduto, Usuario } from "../models/index.js";
 import { sequelize } from "../database/connection.js";
 import { gerarSkuProduto } from "../utils/skuProduto.js";
 import { registrarTrocaCustoProduto } from "../services/custoProdutoService.js";
@@ -224,6 +224,7 @@ export const atualizarProduto = async (req, res) => {
     }
 
     const custoAnterior = produto.custoUnitario;
+    const nomeAnterior = produto.nome;
 
     await produto.update({
       nome: nome ?? produto.nome,
@@ -246,6 +247,30 @@ export const atualizarProduto = async (req, res) => {
       custoNovo: custoNormalizado,
       usuarioId: req.usuario?.id,
     });
+
+    // A máquina guarda o produto pelo nome (campo nome), então o nome novo
+    // vai junto para as máquinas com esse produto (trocadora fica "Ficha")
+    if (String(nomeAnterior || "").trim() && produto.nome !== nomeAnterior) {
+      await Maquina.update(
+        { nome: produto.nome },
+        {
+          where: {
+            [Op.and]: [
+              sequelize.where(
+                sequelize.fn("lower", sequelize.fn("trim", sequelize.col("nome"))),
+                String(nomeAnterior).trim().toLowerCase()
+              ),
+              {
+                [Op.or]: [
+                  { categoriaGeradora: null },
+                  { categoriaGeradora: { [Op.ne]: "TROCADORA" } },
+                ],
+              },
+            ],
+          },
+        }
+      );
+    }
 
     res.json(produto);
   } catch (error) {
