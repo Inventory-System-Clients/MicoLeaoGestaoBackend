@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { normalizarStatusOperacao } from "./maquinaController.js";
 import { temAcao, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
 import { perfilDaChave, chavesDePerfis } from "../permissoes/perfisCache.js";
+import { hojeBrasilia, inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
 // Máquina fica "em manutenção" enquanto tiver alguma nesses status
 const STATUS_ABERTOS = ["PENDENTE", "ACEITA", "AGUARDANDO"];
@@ -261,8 +262,8 @@ export const alertasManutencaoAtrasada = async (req, res) => {
       ],
     });
 
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
+    const hojeDia = hojeBrasilia();
+    const hoje = inicioDoDiaBrasilia(hojeDia);
 
     const alertas = manutencoes
       .map((manutencao) => {
@@ -270,7 +271,7 @@ export const alertasManutencaoAtrasada = async (req, res) => {
           (hoje - new Date(manutencao.createdAt)) / (1000 * 60 * 60 * 24),
         );
         const prazoVencido =
-          manutencao.prazo && new Date(manutencao.prazo) < hoje;
+          manutencao.prazo && String(manutencao.prazo).slice(0, 10) < hojeDia;
         const abertaSemPrazo =
           !manutencao.prazo && diasAberta >= lerConfig("manutencao.diasSemPrazo");
 
@@ -644,7 +645,6 @@ const somarDias = (data, dias) => {
   d.setUTCDate(d.getUTCDate() + dias);
   return d.toISOString().slice(0, 10);
 };
-const hojeBrasilia = () => new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 const eventoHistorico = (usuario, acao, status, detalhe = null) => ({
   acao,
@@ -1153,11 +1153,11 @@ export const listarManutencoes = async (req, res) => {
         where.createdAt = {};
 
         if (dataInicio) {
-          where.createdAt[Op.gte] = new Date(`${dataInicio}T00:00:00.000Z`);
+          where.createdAt[Op.gte] = inicioDoDiaBrasilia(dataInicio);
         }
 
         if (dataFim) {
-          where.createdAt[Op.lte] = new Date(`${dataFim}T23:59:59.999Z`);
+          where.createdAt[Op.lte] = fimDoDiaBrasilia(dataFim);
         }
       }
 

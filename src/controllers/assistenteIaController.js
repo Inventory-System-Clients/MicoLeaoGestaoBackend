@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import { Loja, Maquina, EstoqueLoja, Produto } from "../models/index.js";
 import { gerarRelatorioImpressaoPorLoja } from "./relatorioController.js";
+import { hojeBrasilia } from "../utils/dataBrasilia.js";
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const MODELO_PADRAO = process.env.OPENAI_MODEL || "gpt-4.1-mini";
@@ -53,7 +54,7 @@ const formatarMoeda = (valor) =>
     currency: "BRL",
   });
 
-const hojeIso = () => new Date().toISOString().slice(0, 10);
+const hojeIso = () => hojeBrasilia();
 
 const isoLocal = (data) => {
   const ano = data.getFullYear();
@@ -499,7 +500,8 @@ const obterAnoParaMesFalado = (textoNormalizado, mesNome, anoAtual) => {
 
 const inferirPeriodoPeloTexto = (texto) => {
   const textoNormalizado = normalizar(texto);
-  const hoje = new Date();
+  // Meio-dia do dia de hoje em Brasília: mês/ano certos mesmo depois das 21h
+  const hoje = new Date(`${hojeBrasilia()}T12:00:00`);
 
   if (/\bmes passado\b/.test(textoNormalizado)) {
     const ano = hoje.getMonth() === 0 ? hoje.getFullYear() - 1 : hoje.getFullYear();

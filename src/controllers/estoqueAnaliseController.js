@@ -13,14 +13,15 @@ import {
 } from "../models/index.js";
 import { lojaDoEstoque } from "../utils/estoqueCompartilhado.js";
 import { normalizarLogAtividade } from "./logAtividadeController.js";
+import { hojeBrasilia, inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
 const sameId = (a, b) => String(a ?? "") === String(b ?? "");
 const toNumber = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 };
-const toDateStart = (value) => (value ? new Date(`${value}T00:00:00`) : null);
-const toDateEnd = (value) => (value ? new Date(`${value}T23:59:59.999`) : null);
+const toDateStart = (value) => (value ? inicioDoDiaBrasilia(value) : null);
+const toDateEnd = (value) => (value ? fimDoDiaBrasilia(value) : null);
 const getEventDate = (evento) => new Date(evento.data || 0);
 
 const dentroPeriodo = (evento, inicio, fim) => {
@@ -313,7 +314,7 @@ export const analisarEstoqueLoja = async (req, res) => {
       loja,
       periodo: {
         dataInicio: dataInicio || null,
-        dataFim: dataFim || new Date().toISOString().slice(0, 10),
+        dataFim: dataFim || hojeBrasilia(),
       },
       totais: {
         estoqueInicial: produtosResumo.reduce((acc, item) => acc + item.estoqueInicial, 0),

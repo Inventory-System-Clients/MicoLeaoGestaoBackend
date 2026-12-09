@@ -6,6 +6,7 @@ import {
   Veiculo,
   Usuario,
 } from "../models/index.js";
+import { inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
 function getCombustivelLabel(valor) {
   switch (String(valor)) {
@@ -262,10 +263,10 @@ export const listarGastosVariaveis = async (req, res) => {
     if (nome) where.nome = nome;
     if (veiculoId) where.veiculoId = veiculoId;
     if (dataInicio) {
-      where.dataInicio = { [Op.gte]: new Date(`${dataInicio}T00:00:00`) };
+      where.dataInicio = { [Op.gte]: inicioDoDiaBrasilia(dataInicio) };
     }
     if (dataFim) {
-      where.dataFim = { [Op.lte]: new Date(`${dataFim}T23:59:59`) };
+      where.dataFim = { [Op.lte]: fimDoDiaBrasilia(dataFim) };
     }
 
     const gastos = await GastoVariavel.findAll({

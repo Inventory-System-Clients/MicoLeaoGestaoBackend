@@ -4,6 +4,7 @@ import Usuario from "../models/Usuario.js";
 import { Op, Sequelize } from "sequelize";
 import { sequelize } from "../database/connection.js";
 import { GastoVariavel, LogAtividade } from "../models/index.js";
+import { inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 // Buscar a última movimentação de cada veículo
 export const ultimasMovimentacoesPorVeiculo = async (req, res) => {
   try {
@@ -125,17 +126,17 @@ export const listarMovimentacoesVeiculo = async (req, res) => {
     if (tipo) where.tipo = tipo;
     let inicio, fim;
     if (dataInicio && dataFim) {
-      inicio = new Date(dataInicio + "T00:00:00.000Z");
-      fim = new Date(dataFim + "T23:59:59.999Z");
+      inicio = inicioDoDiaBrasilia(dataInicio);
+      fim = fimDoDiaBrasilia(dataFim);
       where.dataHora = { [Op.gte]: inicio, [Op.lte]: fim };
       console.log("[Filtro] Período:", { dataInicio, dataFim, inicio, fim });
     } else if (dataInicio && !dataFim) {
-      inicio = new Date(dataInicio + "T00:00:00.000Z");
-      fim = new Date(dataInicio + "T23:59:59.999Z");
+      inicio = inicioDoDiaBrasilia(dataInicio);
+      fim = fimDoDiaBrasilia(dataInicio);
       where.dataHora = { [Op.gte]: inicio, [Op.lte]: fim };
       console.log("[Filtro] Só início:", { dataInicio, inicio, fim });
     } else if (!dataInicio && dataFim) {
-      fim = new Date(dataFim + "T23:59:59.999Z");
+      fim = fimDoDiaBrasilia(dataFim);
       where.dataHora = { [Op.lte]: fim };
       console.log("[Filtro] Só fim:", { dataFim, fim });
     }

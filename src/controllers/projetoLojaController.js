@@ -21,6 +21,7 @@ import {
   STATUS_PROJETO_FECHADO,
   sincronizarMaquinasDoProjeto,
 } from "../services/projetoLojaMaquinas.js";
+import { hojeBrasilia } from "../utils/dataBrasilia.js";
 
 const MAX_MIDIAS_PROJETO = 7;
 
@@ -60,10 +61,7 @@ const ordemFilhos = [
 const buscarProjetoCompleto = (id) =>
   ProjetoLoja.findByPk(id, { include: includeProjeto, order: ordemFilhos });
 
-const dataHojeLocal = () => {
-  const agora = new Date();
-  return `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
-};
+const dataHojeLocal = () => hojeBrasilia();
 
 const erroValidacao = (mensagem) => {
   const erro = new Error(mensagem);

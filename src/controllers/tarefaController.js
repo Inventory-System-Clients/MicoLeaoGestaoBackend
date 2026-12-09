@@ -24,6 +24,7 @@ import {
   diasAntecedenciaExtintor,
   diasAntecedenciaContrato,
 } from "./relatorioController.js";
+import { diaBrasilia } from "../utils/dataBrasilia.js";
 
 // Tarefas (Análise > Tarefas). Cada um vê as que criou e as que são para ele;
 // quem tem "tarefas.gerenciar" (Admin) vê todas, escolhe responsável das
@@ -785,7 +786,7 @@ const tarefaController = {
       const contar = (lista) => ({
         total: lista.length,
         feitas: lista.filter((t) => t.status === "FEITA").length,
-        noPrazo: lista.filter((t) => t.status === "FEITA" && t.feitaEm && new Date(t.feitaEm).toISOString().slice(0, 10) <= prazoDaTarefa(t)).length,
+        noPrazo: lista.filter((t) => t.status === "FEITA" && t.feitaEm && diaBrasilia(t.feitaEm) <= prazoDaTarefa(t)).length,
         abertas: lista.filter((t) => ABERTAS.includes(t.status)).length,
         atrasadas: lista.filter((t) => t.atrasada).length,
         recusadas: lista.filter((t) => t.status === "RECUSADA").length,

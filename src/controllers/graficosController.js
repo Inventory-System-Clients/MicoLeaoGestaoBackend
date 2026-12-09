@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import RegistroDinheiro from "../models/RegistroDinheiro.js";
 import { calcularGastoFixoProporcionalPeriodo } from "../services/gastoFixoService.js";
+import { inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
 async function getDashboardGraficos(req, res) {
   try {
@@ -18,8 +19,8 @@ async function getDashboardGraficos(req, res) {
       // ajuste o campo de data conforme seu modelo — createdAt, dataRegistro, etc.
       createdAt: {
         [Op.between]: [
-          new Date(`${dataInicio}T00:00:00`),
-          new Date(`${dataFim}T23:59:59`),
+          inicioDoDiaBrasilia(dataInicio),
+          fimDoDiaBrasilia(dataFim),
         ],
       },
     };

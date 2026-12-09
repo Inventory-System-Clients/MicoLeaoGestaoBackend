@@ -1,9 +1,10 @@
 import { Op } from "sequelize";
 import { LogAtividade, Produto, Usuario } from "../models/index.js";
 import { removerCamposSensiveis } from "../middlewares/auth.js";
+import { inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
-const toDateStart = (value) => (value ? new Date(`${value}T00:00:00`) : null);
-const toDateEnd = (value) => (value ? new Date(`${value}T23:59:59.999`) : null);
+const toDateStart = (value) => (value ? inicioDoDiaBrasilia(value) : null);
+const toDateEnd = (value) => (value ? fimDoDiaBrasilia(value) : null);
 
 const sameId = (a, b) => String(a ?? "") === String(b ?? "");
 

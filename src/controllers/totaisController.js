@@ -1,14 +1,15 @@
 import { Op, fn, col } from "sequelize";
 import { Movimentacao, Maquina } from "../models/index.js";
+import { inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
 
 // Retorna totais de dinheiro e pix para um período e loja
 export const totaisDinheiroPix = async (req, res) => {
   try {
     const { lojaId, dataInicio, dataFim } = req.query;
-    const fim = dataFim ? new Date(`${dataFim}T23:59:59`) : new Date();
+    const fim = dataFim ? fimDoDiaBrasilia(dataFim) : new Date();
     const inicio = dataInicio
-      ? new Date(`${dataInicio}T00:00:00`)
-      : new Date(new Date().setDate(fim.getDate() - 30));
+      ? inicioDoDiaBrasilia(dataInicio)
+      : new Date(fim.getTime() - 30 * 24 * 60 * 60 * 1000);
 
     // Filtros
     const whereMovimentacao = {

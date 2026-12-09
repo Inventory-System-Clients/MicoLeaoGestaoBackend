@@ -2,6 +2,7 @@ import { GastoFixoLoja, GastoTotalFixoLoja } from "../models/index.js";
 import { sequelize } from "../database/connection.js";
 import { Op } from "sequelize";
 import { calcularTotalFixoAtualDaLoja } from "../services/gastoFixoService.js";
+import { anoMesBrasilia } from "../utils/dataBrasilia.js";
 
 const normalizarNomeGasto = (nomeOriginal) =>
   String(nomeOriginal || "")
@@ -118,9 +119,7 @@ export const saveGastosFixos = async (req, res) => {
       });
     }
 
-    const agora = new Date();
-    const ano = agora.getFullYear();
-    const mes = agora.getMonth() + 1;
+    const { ano, mes } = anoMesBrasilia();
     const valorTotal = await calcularTotalFixoAtualDaLoja(lojaId, transaction);
 
     await GastoTotalFixoLoja.upsert(

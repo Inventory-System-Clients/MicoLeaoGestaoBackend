@@ -9,6 +9,7 @@ import {
   TransferenciaMaquina,
 } from "../models/index.js";
 import { ehLojaDeProjetoEmImplantacao } from "../utils/lojaProjeto.js";
+import { hojeBrasilia } from "../utils/dataBrasilia.js";
 
 // Máquinas do projeto de loja ficam GRAVADAS no projeto:
 //   origem LOJA    -> máquina que está na loja do projeto (atualizada aqui)
@@ -19,10 +20,7 @@ import { ehLojaDeProjetoEmImplantacao } from "../utils/lojaProjeto.js";
 
 export const STATUS_PROJETO_FECHADO = ["CONCLUIDO", "CANCELADO"];
 
-const dataHojeLocal = () => {
-  const agora = new Date();
-  return `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
-};
+const dataHojeLocal = () => hojeBrasilia();
 
 const nomeDaMaquina = (maquina) =>
   maquina?.codigo ? `${maquina.codigo} — ${maquina.nome || ""}`.trim() : maquina?.nome || "Máquina";

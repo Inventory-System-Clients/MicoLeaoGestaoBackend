@@ -1,5 +1,6 @@
 import { Op, cast, col, where as sequelizeWhere } from "sequelize";
 import { GastoFixoLoja, GastoTotalFixoLoja } from "../models/index.js";
+import { anoMesBrasilia } from "../utils/dataBrasilia.js";
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
@@ -155,9 +156,7 @@ export const obterTotaisFixosMensais = async (lojaId, mesesIntervalo) => {
     ]),
   );
 
-  const agora = new Date();
-  const anoAtual = agora.getFullYear();
-  const mesAtual = agora.getMonth() + 1;
+  const { ano: anoAtual, mes: mesAtual } = anoMesBrasilia();
   let totalAtual = null;
 
   for (const item of mesesIntervalo) {
