@@ -215,10 +215,22 @@ export const dashboardRelatorio = async (req, res) => {
         raw: true,
       });
 
+      // Total da loja: registros antigos de "total da loja" e, desde
+      // 09/12/2026, os fechamentos das máquinas trocadoras
+      const idsTrocadoras = new Set(
+        (
+          await Maquina.findAll({
+            where: { lojaId, categoriaGeradora: "TROCADORA" },
+            attributes: ["id"],
+            raw: true,
+          })
+        ).map((m) => String(m.id)),
+      );
       const registrosPreferidos = registrosDinheiro.filter(
         (registro) =>
           registro.registrarTotalLoja === true ||
-          registro.registrar_total_loja === true,
+          registro.registrar_total_loja === true ||
+          idsTrocadoras.has(String(registro.maquinaId ?? "")),
       );
 
       const baseRegistros =
@@ -1242,7 +1254,20 @@ export const gerarRelatorioImpressaoPorLoja = async ({
     return 0;
   };
 
+  // Desde 09/12/2026 o total da loja é a soma dos fechamentos das máquinas
+  // trocadoras (o "valor total da loja" saiu do Registrar Dinheiro). As
+  // outras máquinas (geradoras/avulsas) seguem em "por máquina".
+  const idsTrocadorasLoja = new Set(
+    (
+      await Maquina.findAll({
+        where: { lojaId, categoriaGeradora: "TROCADORA" },
+        attributes: ["id"],
+        raw: true,
+      })
+    ).map((m) => String(m.id)),
+  );
   const ehRegistroTotalLoja = (registro) =>
+    idsTrocadorasLoja.has(String(registro?.maquinaId ?? registro?.maquinaid ?? "")) ||
     registro?.registrarTotalLoja === true ||
     registro?.registrar_total_loja === true ||
     registro?.registrarTotalLoja === 1 ||

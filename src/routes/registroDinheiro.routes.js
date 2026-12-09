@@ -9,6 +9,10 @@ router.use(autenticar);
 // enquanto está contando o dinheiro, pra ver a divergência em tempo real.
 router.get("/valor-esperado", requireAdmin, registroDinheiroController.valorEsperado);
 
+// GET /registro-dinheiro/conferencia — fechamento por máquina: malotes
+// contados da loja + dinheiro e cartão/Pix da máquina (Blynk ou Vending Pago)
+router.get("/conferencia", requireAdmin, registroDinheiroController.conferencia);
+
 // GET /registro-dinheiro/ultimo-fechamento — pré-preenche a data de início
 // do próximo fechamento com o fim do último já registrado pra essa
 // máquina/loja.

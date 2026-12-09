@@ -20,6 +20,8 @@ import {
   custoUnitarioNaData,
 } from "../services/custoProdutoService.js";
 import { limitesDe, restringirPeriodo } from "../permissoes/limites.js";
+import { VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
+import { faturamentoTrocadoraNoPeriodo } from "./blynkController.js";
 
 const inicioDoDia = (data) =>
   new Date(data.getFullYear(), data.getMonth(), data.getDate(), 0, 0, 0, 0);
@@ -261,7 +263,142 @@ const registrarLogDinheiro = (req, acao, detalhes) =>
 
 const erroHttp = (status, mensagem) => Object.assign(new Error(mensagem), { status });
 
+// ---------------------------------------------------------------------------
+// Conferência por máquina (desde 09/12/2026). O fechamento é sempre de uma
+// máquina: trocadora (dinheiro e cartão/Pix vêm do Blynk) ou geradora de
+// dinheiro (vêm do Vending Pago). O dinheiro do malote contado é comparado
+// com o dinheiro que a máquina marcou. Período em dias inteiros, horário de
+// Brasília (00:00 a 23:59).
+// ---------------------------------------------------------------------------
+const DIA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const diaDe = (valor) => String(valor || "").slice(0, 10);
+const diasEntre = (inicio, fim) =>
+  Math.round((new Date(`${fim}T00:00:00Z`) - new Date(`${inicio}T00:00:00Z`)) / 86400000) + 1;
+const hojeBrasilia = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const dinheiro2 = (v) => Number(Number(v || 0).toFixed(2));
+
+const faturamentoVendPago = async (maquinaId, inicio, fim) => {
+  const terminal = await VendPagoTerminal.findOne({ where: { maquinaId } });
+  if (!terminal) return null;
+  const dias = await VendPagoFaturamentoDia.findAll({
+    where: {
+      dia: { [Op.between]: [inicio, fim] },
+      [Op.or]: [{ tid: terminal.tid }, { nome: terminal.nome }],
+    },
+    raw: true,
+  });
+  const porDia = new Map();
+  for (const d of dias) porDia.set(d.dia, d); // um por dia (tid ou nome)
+  const soma = (campo) => [...porDia.values()].reduce((t, d) => t + Number(d[campo] || 0), 0) / 100;
+  const ate = fim < hojeBrasilia() ? fim : hojeBrasilia();
+  const diasNoPeriodo = ate >= inicio ? diasEntre(inicio, ate) : 0;
+  return {
+    terminal: terminal.nome,
+    dinheiro: dinheiro2(soma("dinheiro")),
+    credito: dinheiro2(soma("credito")),
+    debito: dinheiro2(soma("debito")),
+    pix: dinheiro2(soma("pix")),
+    outros: dinheiro2(soma("outros")),
+    cartaoPix: dinheiro2(soma("credito") + soma("debito") + soma("pix") + soma("outros")),
+    diasSemDado: Math.max(0, diasNoPeriodo - porDia.size),
+  };
+};
+
+// Tudo que a tela precisa para fechar a máquina no período
+export const conferirMaquina = async (maquinaId, inicio, fim) => {
+  const maquina = await Maquina.findByPk(maquinaId, {
+    attributes: ["id", "codigo", "nome", "lojaId", "categoriaGeradora", "geradoraReceita"],
+    include: [{ model: Loja, as: "loja", attributes: ["id", "nome", "tipo"] }],
+  });
+  if (!maquina) return null;
+  const ehTrocadora = maquina.categoriaGeradora === "TROCADORA";
+  const avisos = [];
+  let fonte = null;
+  let origem = null;
+  let dinheiroMaquina = null;
+  let cartaoPix = null;
+  let detalheCartao = null;
+
+  if (ehTrocadora) {
+    const blynk = await faturamentoTrocadoraNoPeriodo(maquina.id, inicio, fim).catch((e) => {
+      avisos.push(`Não foi possível ler o Blynk agora (${e.message}).`);
+      return null;
+    });
+    if (blynk) {
+      fonte = "BLYNK";
+      origem = blynk.nomeNoBlynk;
+      dinheiroMaquina = blynk.dinheiro;
+      cartaoPix = blynk.cartaoPix;
+      if (blynk.diasSemLeitura > 0) {
+        avisos.push(
+          `O Blynk não tem o fechamento de ${blynk.diasSemLeitura} dia(s) do período: o sistema só guarda os dias desde 09/12/2026, e meses inteiros vêm exatos da trocadora. Prefira fechar por mês inteiro.`,
+        );
+      }
+    } else if (!avisos.length) {
+      avisos.push("Esta trocadora não está ligada a nenhuma trocadora do Blynk. Ligue na tela Blynk · Trocadoras.");
+    }
+  } else {
+    const vp = await faturamentoVendPago(maquina.id, inicio, fim);
+    if (vp) {
+      fonte = "VENDPAGO";
+      origem = vp.terminal;
+      dinheiroMaquina = vp.dinheiro;
+      cartaoPix = vp.cartaoPix;
+      detalheCartao = { credito: vp.credito, debito: vp.debito, pix: vp.pix, outros: vp.outros };
+      if (vp.diasSemDado > 0) {
+        avisos.push(
+          `O Vending Pago não tem dados de ${vp.diasSemDado} dia(s) do período. Se a máquina vendeu nesses dias, importe o mês na tela Vending Pago.`,
+        );
+      }
+    } else {
+      avisos.push("Esta máquina não está ligada a nenhum terminal do Vending Pago. Ligue na tela Vending Pago.");
+    }
+  }
+
+  const malotes = await Malote.findAll({
+    where: { lojaId: maquina.lojaId, status: "CONTADO", registroDinheiroId: null },
+    attributes: ["id", "numeroLacre", "valorContado", "dataRecolhimento", "dataContagem"],
+    order: [["dataContagem", "ASC"], ["numeroLacre", "ASC"]],
+    raw: true,
+  });
+  const trocadorasNaLoja = ehTrocadora
+    ? await Maquina.count({ where: { lojaId: maquina.lojaId, ativo: true, categoriaGeradora: "TROCADORA" } })
+    : 0;
+
+  return {
+    maquina: { id: maquina.id, codigo: maquina.codigo, nome: maquina.nome, tipo: ehTrocadora ? "TROCADORA" : "MAQUINA" },
+    loja: maquina.loja ? { id: maquina.loja.id, nome: maquina.loja.nome, tipo: maquina.loja.tipo } : null,
+    periodo: { inicio, fim },
+    fonte,
+    origem,
+    dinheiroMaquina,
+    cartaoPix,
+    detalheCartao,
+    avisos,
+    trocadorasNaLoja,
+    malotes: malotes.map((m) => ({ ...m, valorContado: Number(m.valorContado || 0) })),
+  };
+};
+
 const registroDinheiroController = {
+  // GET /registro-dinheiro/conferencia?maquinaId=&inicio=AAAA-MM-DD&fim=AAAA-MM-DD
+  async conferencia(req, res) {
+    try {
+      const inicio = diaDe(req.query.inicio);
+      const fim = diaDe(req.query.fim);
+      if (!req.query.maquinaId || !DIA_RE.test(inicio) || !DIA_RE.test(fim) || fim < inicio) {
+        return res.status(400).json({ error: "Escolha a máquina e um período válido." });
+      }
+      const dados = await conferirMaquina(req.query.maquinaId, inicio, fim);
+      if (!dados) return res.status(404).json({ error: "Máquina não encontrada." });
+      return res.json(dados);
+    } catch (err) {
+      console.error("[RegistrarDinheiro] conferência:", err);
+      return res.status(500).json({ error: "Não foi possível buscar os valores da máquina." });
+    }
+  },
+
   // PUT /registro-dinheiro/:id — corrige os valores contados. Loja, máquina e
   // período não mudam (o valor esperado e os gastos do período dependem
   // deles): para isso, exclua e registre de novo.
@@ -527,6 +664,9 @@ const registroDinheiroController = {
       } = req.body;
 
       const ehRegistroTotalLoja = !!registrarTotalLoja;
+      if (!ehRegistroTotalLoja && !maquina) {
+        return res.status(400).json({ error: "Escolha a máquina do fechamento." });
+      }
 
       console.log("[RegistrarDinheiro] Dados recebidos:", req.body);
 
@@ -613,7 +753,20 @@ const registroDinheiroController = {
         ).toFixed(2),
       );
 
-      const valorCartaoPixNumero = normalizarValorMonetario(valorCartaoPix);
+      // Fechamento por máquina: dinheiro da máquina e cartão/Pix vêm do Blynk
+      // (trocadora) ou do Vending Pago (geradora), lidos aqui no servidor
+      const conferencia = ehRegistroTotalLoja
+        ? null
+        : await conferirMaquina(maquina, diaDe(inicio), diaDe(fim));
+      if (!ehRegistroTotalLoja && !conferencia) {
+        return res.status(400).json({ error: "Máquina não encontrada." });
+      }
+      if (conferencia && conferencia.loja?.id !== loja) {
+        return res.status(400).json({ error: "A máquina não é dessa loja." });
+      }
+
+      const valorCartaoPixNumero =
+        conferencia?.fonte ? Number(conferencia.cartaoPix || 0) : normalizarValorMonetario(valorCartaoPix);
       const percentualTaxaCartaoMediaNumero = Math.max(
         normalizarValorMonetario(percentualTaxaCartaoMedia),
         0,
@@ -641,7 +794,9 @@ const registroDinheiroController = {
         quantidadeFichasBlink,
       );
 
-      const valorEsperadoSistema = await calcularValorEsperadoSistema({
+      const valorEsperadoSistema = conferencia?.fonte
+        ? Number(conferencia.dinheiroMaquina || 0) + Number(conferencia.cartaoPix || 0)
+        : await calcularValorEsperadoSistema({
         lojaId: loja,
         maquinaId: ehRegistroTotalLoja ? null : maquina || null,
         registrarTotalLoja: ehRegistroTotalLoja,
@@ -693,6 +848,8 @@ const registroDinheiroController = {
         quantidadeFichasSistema,
         diferencaFichasBlink,
         blinkNoTotal: true,
+        fonteConferencia: conferencia?.fonte || null,
+        valorDinheiroMaquina: conferencia?.fonte ? dinheiro2(conferencia.dinheiroMaquina) : null,
         contadoPorId: req.usuario.id,
         conferidoPorId: conferidoPorId || null,
         comprovanteUrl: comprovanteUrl || null,
@@ -737,6 +894,8 @@ const registroDinheiroController = {
             "quantidadeFichasSistema",
             "diferencaFichasBlink",
             "blinkNoTotal",
+            "fonteConferencia",
+            "valorDinheiroMaquina",
             "contadoPorId",
             "conferidoPorId",
             "comprovanteUrl",
@@ -763,7 +922,7 @@ const registroDinheiroController = {
         }
 
         // Malotes contados da loja usados neste registro (os valores se somam no Dinheiro)
-        if (ehRegistroTotalLoja && Array.isArray(maloteIds) && maloteIds.length > 0) {
+        if (Array.isArray(maloteIds) && maloteIds.length > 0) {
           await vincularMalotesAoRegistro({
             maloteIds,
             lojaId: loja,

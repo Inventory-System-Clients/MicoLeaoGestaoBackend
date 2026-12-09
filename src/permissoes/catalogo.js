@@ -459,8 +459,8 @@ export const CATALOGO = [
       },
       {
         chave: "dinheiro.verValorEsperado",
-        nome: "Ver valor esperado antes de contar",
-        rotas: ["GET /api/registro-dinheiro/valor-esperado"],
+        nome: "Ver valor esperado e conferência da máquina (malote, Blynk, Vending Pago)",
+        rotas: ["GET /api/registro-dinheiro/valor-esperado", "GET /api/registro-dinheiro/conferencia"],
       },
       {
         chave: "dinheiro.verUltimoFechamento",

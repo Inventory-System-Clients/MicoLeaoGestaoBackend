@@ -527,3 +527,33 @@ const blynkController = {
 };
 
 export default blynkController;
+
+// Registrar Dinheiro: faturamento de uma máquina trocadora no período
+// (dias inteiros, AAAA-MM-DD). null quando a máquina não tem trocadora do
+// Blynk ligada ou o Blynk não está configurado.
+export const faturamentoTrocadoraNoPeriodo = async (maquinaId, inicio, fim) => {
+  if (!blynkConfigurado()) return null;
+  const { maquinas, porMaquina } = await carregarLigacoes();
+  const maquina = maquinas.find((m) => m.id === maquinaId);
+  const dispositivo = maquina && porMaquina.get(maquina.id)?.dispositivo;
+  if (!dispositivo) return null;
+  const hoje = dataSP();
+  await preencherHistoricoSimulado([{ maquina, dispositivo }], inicio, fim);
+  const pinos = await lerPinos(dispositivo.id);
+  await gravarLeitura(maquina, dispositivo.id, pinos).catch(() => {});
+  const leituras = await BlynkLeituraDiaria.findAll({
+    where: { deviceId: String(dispositivo.id), data: { [Op.between]: [inicio, fim] } },
+    order: [["data", "ASC"]],
+    raw: true,
+  });
+  const agora = resumoAtualBlynk(pinos);
+  const periodo = calcularPeriodo({ pinos, leituras, inicio, fim: fim > hoje ? hoje : fim, hoje, precoFicha: agora.precoFicha });
+  return {
+    nomeNoBlynk: dispositivo.nome,
+    status: dispositivo.status,
+    dinheiro: Number(periodo.dinheiro.toFixed(2)),
+    cartaoPix: Number(periodo.cartaoPix.toFixed(2)),
+    total: Number(periodo.total.toFixed(2)),
+    diasSemLeitura: periodo.diasSemLeitura,
+  };
+};

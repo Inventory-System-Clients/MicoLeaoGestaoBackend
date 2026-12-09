@@ -1276,6 +1276,10 @@ const startServer = async () => {
         ["alertaFichasBlinkResolvidoPorId", { type: DataTypes.UUID, allowNull: true }],
         // Blink soma no total (registros novos)
         ["blinkNoTotal", { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }],
+        // Conferência por máquina (desde 09/12/2026): BLYNK (trocadora) ou
+        // VENDPAGO (geradora), e o dinheiro que a máquina marcou no período
+        ["fonteConferencia", { type: DataTypes.STRING(20), allowNull: true }],
+        ["valorDinheiroMaquina", { type: DataTypes.DECIMAL(10, 2), allowNull: true }],
       ];
 
       for (const [nomeColuna, definicao] of colunasNovasRegistroDinheiro) {

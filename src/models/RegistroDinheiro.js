@@ -106,6 +106,17 @@ const RegistroDinheiro = sequelize.define(
       allowNull: false,
       defaultValue: false,
     },
+    // Conferência por máquina (desde 09/12/2026): de onde vieram o dinheiro
+    // da máquina e o cartão/Pix: BLYNK (trocadora) ou VENDPAGO (geradora)
+    fonteConferencia: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+    },
+    // Dinheiro que a máquina marcou no período (comparado com o malote)
+    valorDinheiroMaquina: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: true,
+    },
     alertaBlinkResolvidoEm: {
       type: DataTypes.DATE,
       allowNull: true,
