@@ -1448,6 +1448,13 @@ export const CATALOGO = [
         rotas: ["PUT /api/vendpago/terminais/:tid/maquina"],
         requer: ["vendpago.ver"],
       },
+      {
+        // A senha fica no Render; a tela só copia (cada cópia vai para o log)
+        chave: "vendpago.copiarAcesso",
+        nome: "Vending Pago: copiar usuário e senha do portal VendPago",
+        rotas: ["GET /api/vendpago/acesso", "POST /api/vendpago/acesso/senha"],
+        requer: ["vendpago.ver"],
+      },
     ],
   },
   {

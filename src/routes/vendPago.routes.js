@@ -9,6 +9,8 @@ const router = express.Router();
 router.get("/painel", autenticar, autorizarRole("ADMIN"), vendPagoController.painel);
 router.get("/faturamento", autenticar, autorizarRole("ADMIN"), vendPagoController.faturamento);
 router.post("/importar", autenticar, autorizarRole("ADMIN"), vendPagoController.importar);
+router.get("/acesso", autenticar, autorizarRole("ADMIN"), vendPagoController.acesso);
+router.post("/acesso/senha", autenticar, autorizarRole("ADMIN"), vendPagoController.copiarSenha);
 router.put("/terminais/:tid/maquina", autenticar, autorizarRole("ADMIN"), vendPagoController.ligarMaquina);
 
 export default router;

@@ -384,4 +384,34 @@ export const ligarMaquina = async (req, res) => {
   }
 };
 
-export default { painel, faturamento, importar, ligarMaquina };
+// Login do portal VendPago guardado no Render (VENDPAGO_USUARIO / VENDPAGO_SENHA),
+// só para a pessoa copiar e entrar à mão no navegador. O sistema nunca usa
+// essa senha para entrar sozinho.
+// GET /api/vendpago/acesso — usuário e se há senha (a senha não vem aqui)
+export const acesso = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const usuario = String(process.env.VENDPAGO_USUARIO || "").trim();
+  res.json({ usuario: usuario || null, temSenha: Boolean(process.env.VENDPAGO_SENHA) });
+};
+
+// POST /api/vendpago/acesso/senha — devolve a senha para copiar (fica no log)
+export const copiarSenha = async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const senha = process.env.VENDPAGO_SENHA || "";
+    if (!senha) throw new ErroVendPago("A senha da VendPago não está configurada no servidor (VENDPAGO_SENHA).", 404);
+    await LogAtividade.create({
+      usuarioId: req.usuario.id,
+      acao: "COPIAR_SENHA_VENDPAGO",
+      entidade: "VendPagoTerminal",
+      entidadeId: null,
+      detalhes: { usuarioVendPago: process.env.VENDPAGO_USUARIO || null },
+      ip: req.ip,
+    });
+    res.json({ senha });
+  } catch (err) {
+    responderErro(res, err, "copiar a senha");
+  }
+};
+
+export default { painel, faturamento, importar, ligarMaquina, acesso, copiarSenha };
