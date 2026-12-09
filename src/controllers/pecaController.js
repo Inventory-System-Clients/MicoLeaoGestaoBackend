@@ -152,6 +152,19 @@ export const deletarPeca = async (req, res) => {
     }
 
     if (!peca.ativo) {
+      // Peça usada em manutenção não pode sumir (o banco não deixa e o
+      // histórico da manutenção perderia a peça): fica só inativa
+      const [usos] = await sequelize.query(
+        `SELECT (SELECT COUNT(DISTINCT "manutencaoId") FROM manutencao_pecas WHERE "pecaId" = :id)
+              + (SELECT COUNT(DISTINCT "manutencaoId") FROM manutencao_pecas_quebradas WHERE "pecaId" = :id) AS total`,
+        { replacements: { id: peca.id } }
+      );
+      const totalUsos = Number(usos[0]?.total || 0);
+      if (totalUsos > 0) {
+        return res.status(400).json({
+          error: `A peça "${peca.nome}" foi usada em ${totalUsos} manutenção(ões) e não pode ser apagada, para não perder esse histórico. Ela continua inativa: não aparece na lista de peças ativas nem para uso.`,
+        });
+      }
       await peca.destroy();
       res.locals.entityId = req.params.id;
       return res.json({
@@ -169,6 +182,11 @@ export const deletarPeca = async (req, res) => {
     });
   } catch (error) {
     console.error("Erro ao excluir peça:", error);
+    if (error.name === "SequelizeForeignKeyConstraintError") {
+      return res.status(400).json({
+        error: "Essa peça tem registros ligados a ela e não pode ser apagada. Ela continua inativa.",
+      });
+    }
     res.status(500).json({ error: "Erro ao excluir peça" });
   }
 };
