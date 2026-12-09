@@ -13,6 +13,9 @@ router.get("/valor-esperado", requireAdmin, registroDinheiroController.valorEspe
 // contados da loja + dinheiro e cartão/Pix da máquina (Blynk ou Vending Pago)
 router.get("/conferencia", requireAdmin, registroDinheiroController.conferencia);
 
+// GET /registro-dinheiro/fechamentos — quais máquinas já foram fechadas no período
+router.get("/fechamentos", requireAdmin, registroDinheiroController.fechamentos);
+
 // GET /registro-dinheiro/ultimo-fechamento — pré-preenche a data de início
 // do próximo fechamento com o fim do último já registrado pra essa
 // máquina/loja.

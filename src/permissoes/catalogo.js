@@ -470,7 +470,7 @@ export const CATALOGO = [
       {
         chave: "dinheiro.ver",
         nome: "Ver registros de dinheiro",
-        rotas: ["GET /api/registro-dinheiro"],
+        rotas: ["GET /api/registro-dinheiro", "GET /api/registro-dinheiro/fechamentos"],
         telas: ["/registrar-dinheiro"],
         limites: [
           LIMITE_DIAS,

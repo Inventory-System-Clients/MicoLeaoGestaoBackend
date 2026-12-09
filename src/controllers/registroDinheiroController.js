@@ -295,6 +295,7 @@ const faturamentoVendPago = async (maquinaId, inicio, fim) => {
   const diasNoPeriodo = ate >= inicio ? diasEntre(inicio, ate) : 0;
   return {
     terminal: terminal.nome,
+    atualizadoEm: terminal.importadoEm || null,
     dinheiro: dinheiro2(soma("dinheiro")),
     credito: dinheiro2(soma("credito")),
     debito: dinheiro2(soma("debito")),
@@ -319,6 +320,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
   let dinheiroMaquina = null;
   let cartaoPix = null;
   let detalheCartao = null;
+  let atualizadoEm = null;
 
   if (ehTrocadora) {
     const blynk = await faturamentoTrocadoraNoPeriodo(maquina.id, inicio, fim).catch((e) => {
@@ -346,6 +348,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
       dinheiroMaquina = vp.dinheiro;
       cartaoPix = vp.cartaoPix;
       detalheCartao = { credito: vp.credito, debito: vp.debito, pix: vp.pix, outros: vp.outros };
+      atualizadoEm = vp.atualizadoEm;
       if (vp.diasSemDado > 0) {
         avisos.push(
           `O Vending Pago não tem dados de ${vp.diasSemDado} dia(s) do período. Se a máquina vendeu nesses dias, importe o mês na tela Vending Pago.`,
@@ -362,6 +365,16 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
     order: [["dataContagem", "ASC"], ["numeroLacre", "ASC"]],
     raw: true,
   });
+  const jaFechado = await RegistroDinheiro.findAll({
+    where: {
+      maquinaId: maquina.id,
+      inicio: { [Op.lte]: new Date(`${fim}T23:59:59-03:00`) },
+      fim: { [Op.gte]: new Date(`${inicio}T00:00:00-03:00`) },
+    },
+    attributes: ["id", "inicio", "fim", "valorDinheiro", "valorCartaoPix", "createdAt"],
+    order: [["fim", "DESC"]],
+    raw: true,
+  });
   const trocadorasNaLoja = ehTrocadora
     ? await Maquina.count({ where: { lojaId: maquina.lojaId, ativo: true, categoriaGeradora: "TROCADORA" } })
     : 0;
@@ -375,6 +388,8 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
     dinheiroMaquina,
     cartaoPix,
     detalheCartao,
+    atualizadoEm,
+    jaFechado,
     avisos,
     trocadorasNaLoja,
     malotes: malotes.map((m) => ({ ...m, valorContado: Number(m.valorContado || 0) })),
@@ -382,6 +397,66 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
 };
 
 const registroDinheiroController = {
+  // GET /registro-dinheiro/fechamentos?inicio=AAAA-MM-DD&fim=AAAA-MM-DD
+  // Máquinas que fecham dinheiro (trocadoras e geradoras), por shopping e
+  // loja, com os fechamentos que encostam no período
+  async fechamentos(req, res) {
+    try {
+      const inicio = diaDe(req.query.inicio);
+      const fim = diaDe(req.query.fim);
+      if (!DIA_RE.test(inicio) || !DIA_RE.test(fim) || fim < inicio) {
+        return res.status(400).json({ error: "Período inválido." });
+      }
+      const maquinas = await Maquina.findAll({
+        where: { ativo: true, geradoraReceita: true, lojaId: { [Op.ne]: null } },
+        attributes: ["id", "codigo", "nome", "lojaId", "categoriaGeradora"],
+        include: [
+          {
+            model: Loja,
+            as: "loja",
+            attributes: ["id", "nome", "tipo", "shoppingId"],
+            where: { ativo: true },
+            include: [{ association: "shopping", attributes: ["id", "nome"], required: false }],
+          },
+        ],
+        order: [["codigo", "ASC"]],
+      });
+      const registros = await RegistroDinheiro.findAll({
+        where: {
+          inicio: { [Op.lte]: new Date(`${fim}T23:59:59-03:00`) },
+          fim: { [Op.gte]: new Date(`${inicio}T00:00:00-03:00`) },
+        },
+        attributes: ["id", "lojaId", "maquinaId", "registrarTotalLoja", "inicio", "fim", "valorDinheiro", "valorCartaoPix", "diferenca", "fonteConferencia", "createdAt"],
+        order: [["fim", "DESC"]],
+        raw: true,
+      });
+      const resumo = (r) => ({
+        id: r.id,
+        inicio: r.inicio,
+        fim: r.fim,
+        total: dinheiro2(Number(r.valorDinheiro || 0) + Number(r.valorCartaoPix || 0)),
+        diferenca: r.fonteConferencia ? dinheiro2(r.diferenca) : null,
+      });
+      return res.json({
+        periodo: { inicio, fim },
+        maquinas: maquinas.map((m) => ({
+          id: m.id,
+          codigo: m.codigo,
+          nome: m.nome,
+          tipo: m.categoriaGeradora === "TROCADORA" ? "TROCADORA" : "MAQUINA",
+          loja: { id: m.loja.id, nome: m.loja.nome, tipo: m.loja.tipo },
+          shopping: m.loja.shopping ? { id: m.loja.shopping.id, nome: m.loja.shopping.nome } : null,
+          fechamentos: registros.filter((r) => r.maquinaId === m.id).map(resumo),
+        })),
+        // Registros antigos de "total da loja" (antes de 09/12/2026)
+        totaisDeLoja: registros.filter((r) => r.registrarTotalLoja).map((r) => ({ lojaId: r.lojaId, ...resumo(r) })),
+      });
+    } catch (err) {
+      console.error("[RegistrarDinheiro] fechamentos:", err);
+      return res.status(500).json({ error: "Não foi possível listar os fechamentos." });
+    }
+  },
+
   // GET /registro-dinheiro/conferencia?maquinaId=&inicio=AAAA-MM-DD&fim=AAAA-MM-DD
   async conferencia(req, res) {
     try {
