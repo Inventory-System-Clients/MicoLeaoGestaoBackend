@@ -2,6 +2,7 @@ import express from "express";
 import {
   atualizarConta,
   criarContaAvulsa,
+  desfazerPagamento,
   excluirConta,
   listarContasPagar,
   marcarComoPaga,
@@ -19,6 +20,11 @@ router.patch(
   "/:id/pagar",
   registrarLog("PAGAR_CONTA_PAGAR", "ContaPagar"),
   marcarComoPaga,
+);
+router.patch(
+  "/:id/desfazer-pagamento",
+  registrarLog("DESFAZER_PAGAMENTO_CONTA_PAGAR", "ContaPagar"),
+  desfazerPagamento,
 );
 router.delete(
   "/:id",

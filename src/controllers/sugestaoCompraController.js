@@ -217,11 +217,10 @@ export const editarSugestaoCompra = async (req, res) => {
       dados.resposta = resposta;
     }
     if (tem("itens")) {
-      if (sugestao.status !== "PENDENTE") {
+      // Recusada não gerou nada: dá para corrigir os itens também
+      if (sugestao.status === "ACEITA") {
         throw new ErroValidacaoSugestao(
-          sugestao.status === "ACEITA"
-            ? "Sugestão aceita já virou pedido de compra: os itens se mudam no pedido, em Compras"
-            : "Sugestão já respondida: os itens não mudam mais",
+          "Sugestão aceita já virou pedido de compra: os itens se mudam no pedido, em Compras",
         );
       }
       if (!Array.isArray(b.itens) || b.itens.length === 0) {

@@ -94,7 +94,10 @@ const serializar = (malote, nomes, usuario) => {
     souContagem,
     podeRecolher: json.status === "AGUARDANDO_RECOLHIMENTO" && (gestor || souRecolhimento),
     podeContar: json.status === "RECOLHIDO" && (gestor || souContagem),
-    podeEditar: gestor && json.status !== "NO_REGISTRO",
+    podeEditar: gestor && (json.status !== "NO_REGISTRO" || temAcao(usuario, "malotes.editarNoRegistro")),
+    // No registro de dinheiro: corrige só lacre, datas, pessoas e observação
+    noRegistro: json.status === "NO_REGISTRO",
+    podeExcluir: gestor && json.status !== "NO_REGISTRO",
     podeDesfazer: gestor && ["RECOLHIDO", "CONTADO"].includes(json.status),
   };
 };
@@ -208,7 +211,14 @@ export const criar = async (req, res) => {
 export const editar = async (req, res) => {
   try {
     const malote = await carregar(req.params.id);
-    if (malote.status === "NO_REGISTRO") throw erro(400, "Malote já usado no registro de dinheiro não pode ser editado.");
+    const noRegistro = malote.status === "NO_REGISTRO";
+    if (noRegistro && !temAcao(req.usuario, "malotes.editarNoRegistro")) {
+      throw erro(400, "Malote já usado no registro de dinheiro não pode ser editado.");
+    }
+    // Já no registro: loja e valor ficam (mexeriam no registro de dinheiro)
+    if (noRegistro && req.body.lojaId && req.body.lojaId !== malote.lojaId) {
+      throw erro(400, "Este malote já está num registro de dinheiro: a loja não muda. Exclua o registro antes, se precisar.");
+    }
     const [numeroLacre] = lerLacres({ numeroLacre: req.body.numeroLacre ?? malote.numeroLacre });
     const { dataRecolhimento, dataContagem } = lerDatas({
       dataRecolhimento: req.body.dataRecolhimento ?? malote.dataRecolhimento,
@@ -255,7 +265,9 @@ export const editar = async (req, res) => {
 export const excluir = async (req, res) => {
   try {
     const malote = await carregar(req.params.id);
-    if (malote.status === "NO_REGISTRO") throw erro(400, "Malote já usado no registro de dinheiro não pode ser excluído.");
+    if (malote.status === "NO_REGISTRO") {
+      throw erro(400, "Malote já usado no registro de dinheiro não pode ser excluído. Exclua o registro de dinheiro antes: o malote volta para contado.");
+    }
     await sequelize.transaction(async (transaction) => {
       await malote.destroy({ transaction });
       await sincronizarTarefasDoMalote(malote.id, { transaction, excluido: true });

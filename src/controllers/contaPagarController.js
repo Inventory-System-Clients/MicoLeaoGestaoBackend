@@ -216,7 +216,7 @@ export const atualizarConta = async (req, res) => {
     }
 
     if (conta.status !== "PENDENTE") {
-      return res.status(400).json({ error: "Não é possível editar uma conta já paga" });
+      return res.status(400).json({ error: "Conta já paga: desfaça o pagamento antes de editar." });
     }
 
     const { descricao, fornecedorId, valor, moeda, cotacaoDolar, vencimento, formaPagamento, observacao } =
@@ -287,6 +287,23 @@ export const marcarComoPaga = async (req, res) => {
   }
 };
 
+// PATCH /contas-pagar/:id/desfazer-pagamento — conta paga volta a pendente
+// (quem pagou e quando somem). Depois dá para editar ou excluir.
+export const desfazerPagamento = async (req, res) => {
+  try {
+    const conta = await ContaPagar.findByPk(req.params.id);
+    if (!conta) return res.status(404).json({ error: "Conta a pagar não encontrada" });
+    if (conta.status !== "PAGA") return res.status(400).json({ error: "Esta conta ainda não foi paga" });
+
+    await conta.update({ status: "PENDENTE", pagoPorId: null, pagoEm: null });
+    res.locals.entityId = conta.id;
+    res.json(await ContaPagar.findByPk(conta.id, { include: includeConta }));
+  } catch (error) {
+    console.error("Erro ao desfazer pagamento:", error);
+    res.status(500).json({ error: "Erro ao desfazer pagamento" });
+  }
+};
+
 export const excluirConta = async (req, res) => {
   try {
     const conta = await ContaPagar.findByPk(req.params.id);
@@ -296,7 +313,7 @@ export const excluirConta = async (req, res) => {
     }
 
     if (conta.status !== "PENDENTE") {
-      return res.status(400).json({ error: "Só é possível excluir contas ainda não pagas" });
+      return res.status(400).json({ error: "Conta já paga: desfaça o pagamento antes de excluir." });
     }
 
     await conta.destroy();

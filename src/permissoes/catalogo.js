@@ -550,6 +550,14 @@ export const CATALOGO = [
         rotas: ["DELETE /api/contas-pagar/:id"],
       },
       {
+        // 09/12/2026 (item 8): conta paga volta para pendente; depois dá
+        // para editar ou excluir. Padrão: só Admin/Dev.
+        chave: "contasPagar.desfazerPagamento",
+        nome: "Desfazer pagamento de conta já paga (volta para pendente)",
+        rotas: ["PATCH /api/contas-pagar/:id/desfazer-pagamento"],
+        requer: ["contasPagar.ver"],
+      },
+      {
         chave: "gastosVariaveis.ver",
         nome: "Ver gastos variáveis",
         rotas: ["GET /api/gastos-variaveis"],
@@ -676,6 +684,15 @@ export const CATALOGO = [
         nome: "Editar envio (observação, transportador e número dos lacres)",
         rotas: ["PUT /api/envios/:id"],
         requer: ["envios.ver"],
+      },
+      {
+        // 09/12/2026 (item 8): corrigir número digitado errado num lacre
+        // que a loja já conferiu. Padrão: só Admin/Dev.
+        chave: "envios.corrigirLacreConferido",
+        nome: "Corrigir o número de um lacre já conferido na loja",
+        capacidade: true,
+        perfisPadrao: [],
+        requer: ["envios.editar"],
       },
       {
         chave: "envios.excluir",
@@ -1364,6 +1381,15 @@ export const CATALOGO = [
         rotas: ["DELETE /api/tarefas/:id"],
         requer: ["tarefas.minhas"],
       },
+      {
+        // 09/12/2026 (item 8): tarefa feita ou cancelada. Só o texto muda
+        // (dia, pessoas e o que ela fez ficam como estão).
+        chave: "tarefas.editarFechada",
+        nome: "Corrigir título e descrição de tarefa já feita ou cancelada",
+        capacidade: true,
+        perfisPadrao: [],
+        requer: ["tarefas.minhas"],
+      },
     ],
   },
   {
@@ -1388,6 +1414,15 @@ export const CATALOGO = [
           "PATCH /api/malotes/:id/desfazer",
         ],
         requer: ["malotes.ver"],
+      },
+      {
+        // 09/12/2026 (item 8): malote já no registro de dinheiro. Loja e
+        // valor contado continuam travados (mexeriam no registro).
+        chave: "malotes.editarNoRegistro",
+        nome: "Malotes: corrigir malote já usado no registro de dinheiro (lacre, datas, pessoas e observação)",
+        capacidade: true,
+        perfisPadrao: [],
+        requer: ["malotes.gerenciar"],
       },
     ],
   },

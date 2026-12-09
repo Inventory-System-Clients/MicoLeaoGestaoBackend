@@ -15,6 +15,7 @@ import {
 import { obterOuCriarEstoqueCentral } from "./movimentacaoEstoqueLojaController.js";
 import { garantirVisita } from "../services/agendaVisitas.js";
 import { Tarefa } from "../models/index.js";
+import { temAcao } from "../permissoes/acessos.js";
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -495,7 +496,7 @@ export const editarEnvio = async (req, res) => {
       const lacre = porId.get(String(informado.id));
       const numero = String(informado.numero || "").trim();
       if (!lacre || !numero || numero === lacre.numero) continue;
-      if (lacre.status === "CONFERIDO") {
+      if (lacre.status === "CONFERIDO" && !temAcao(req.usuario, "envios.corrigirLacreConferido")) {
         await transaction.rollback();
         return res.status(400).json({ error: `O lacre ${lacre.numero} já foi conferido na loja: o número não muda mais.` });
       }

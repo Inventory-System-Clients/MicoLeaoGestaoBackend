@@ -173,7 +173,12 @@ const formatar = (tarefa, usuario, nomes = null) => {
         ((json.status === "ACEITA" && souResponsavel) ||
           (semResponsavel && souCriador && json.status === "PENDENTE") ||
           (gestor && ["PENDENTE", "ACEITA", "RECUSADA"].includes(json.status))),
-      editar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
+      // Feita/cancelada: Admin/Dev (ou "tarefas.editarFechada") corrige só o texto
+      editar:
+        livre &&
+        (ABERTAS.includes(json.status)
+          ? souCriador || gestor
+          : temAcao(usuario, "tarefas.editarFechada")),
       cancelar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
       excluir: podeExcluirTarefas(usuario) && !motivoParaNaoExcluir(json, ligacao),
     },
@@ -520,6 +525,10 @@ const tarefaController = {
       const tarefa = await carregarTarefa(req.params.id);
       if (!formatar(tarefa, usuario).pode.editar) throw erroTarefa(403, "Você não pode editar esta tarefa.");
 
+      // Já feita ou cancelada: só título e descrição (o resto fica como está)
+      if (!ABERTAS.includes(tarefa.status)) {
+        for (const campo of ["data", "dataFim", "hora", "responsavelId", "responsaveisIds", "pessoasIds"]) delete req.body[campo];
+      }
       const { titulo, descricao, data, dataFim } = req.body;
       const mudancas = {};
       const detalhes = [];
