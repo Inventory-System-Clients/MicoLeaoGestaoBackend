@@ -784,26 +784,69 @@ export const reiniciarTrocadoraBlynk = async ({ deviceId, alvo = "maquina", espe
   return { alvo, antes, depois, viuReiniciando, voltouPronta: depois.pronta };
 };
 
-// Casa o nome da loja do sistema com o nome do dispositivo no Blynk
-// ("Aricanduva" ↔ "Shopping Aricanduva"). Só devolve se for um único.
+// ---------------------------------------------------------------- ligação
+// Cada trocadora do Blynk é ligada a uma MÁQUINA do sistema com categoria
+// TROCADORA (uma loja pode ter duas ou mais). Quando a máquina não tem o
+// dispositivo gravado (maquinas.blynk_device_id), casa pelo nome:
+//   "JL Shopping Campo Limpo 2" -> base "campo limpo", número 2
+//   loja "Campo Limpo - Loja 1"  -> base "campo limpo"
+// Só casa sozinho quando a base é de UMA loja e o número de trocadoras do
+// Blynk com essa base é igual ao de máquinas trocadoras da loja (na ordem:
+// número do Blynk x código da máquina). Ex.: Taboão tem Loja 1 e Loja 2 ->
+// não casa sozinho, alguém escolhe na tela.
+const PALAVRAS_FORA = /\b(jl|ml|shopping|loja|trocadora|mico\s*leao|micoleao|agarra\s*mais|agarramais)\b/g;
 const normalizarNome = (texto) =>
   String(texto || "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/\b(shopping|loja|trocadora|mico\s*leao|micoleao|agarra\s*mais|agarramais)\b/g, " ")
+    .replace(PALAVRAS_FORA, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-export const acharDispositivoPorNome = (nomeLoja, dispositivos) => {
-  const alvo = normalizarNome(nomeLoja);
-  if (!alvo) return null;
-  const exatos = dispositivos.filter((d) => normalizarNome(d.nome) === alvo);
-  if (exatos.length === 1) return exatos[0];
-  // Parcial só num sentido (nome da loja dentro do nome da trocadora, em
-  // palavras inteiras): "Boulevard Tatuapé" não pode cair na "Shopping Tatuapé".
-  const parciais = dispositivos.filter((d) =>
-    ` ${normalizarNome(d.nome)} `.includes(` ${alvo} `),
-  );
-  return parciais.length === 1 ? parciais[0] : null;
+export const baseENumero = (nome) => {
+  const m = normalizarNome(nome).match(/^(.*?)(?:\s+(\d+))?$/);
+  return { base: (m?.[1] || "").trim(), numero: m?.[2] ? Number(m[2]) : null };
+};
+
+// maquinas: [{ id, codigo, blynkDeviceId, loja: { id, nome } }]
+// Devolve { porMaquina: Map(maquinaId -> { dispositivo, vinculo }), semMaquina }
+export const ligarTrocadoras = (maquinas, dispositivos) => {
+  const porId = new Map(dispositivos.map((d) => [String(d.id), d]));
+  const porMaquina = new Map();
+  const usados = new Set();
+  for (const m of maquinas) {
+    if (!m.blynkDeviceId) continue;
+    const d = porId.get(String(m.blynkDeviceId));
+    porMaquina.set(m.id, d ? { dispositivo: d, vinculo: "cadastrado" } : { dispositivo: null, vinculo: "sumiu" });
+    if (d) usados.add(String(d.id));
+  }
+
+  const grupos = new Map();
+  const grupo = (base) => {
+    if (!grupos.has(base)) grupos.set(base, { lojas: new Set(), maquinas: [], dispositivos: [] });
+    return grupos.get(base);
+  };
+  for (const m of maquinas) {
+    if (m.blynkDeviceId || !m.loja) continue;
+    const { base } = baseENumero(m.loja.nome);
+    if (!base) continue;
+    grupo(base).lojas.add(m.loja.id);
+    grupo(base).maquinas.push(m);
+  }
+  for (const d of dispositivos) {
+    if (usados.has(String(d.id))) continue;
+    const { base, numero } = baseENumero(d.nome);
+    if (base && grupos.has(base)) grupo(base).dispositivos.push({ d, numero });
+  }
+  for (const g of grupos.values()) {
+    if (g.lojas.size !== 1 || !g.maquinas.length || g.dispositivos.length !== g.maquinas.length) continue;
+    const ds = [...g.dispositivos].sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0) || a.d.nome.localeCompare(b.d.nome));
+    const ms = [...g.maquinas].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+    ms.forEach((m, i) => {
+      porMaquina.set(m.id, { dispositivo: ds[i].d, vinculo: "pelo_nome" });
+      usados.add(String(ds[i].d.id));
+    });
+  }
+  return { porMaquina, semMaquina: dispositivos.filter((d) => !usados.has(String(d.id))) };
 };

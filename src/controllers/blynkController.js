@@ -1,14 +1,14 @@
 import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
-import { BlynkLeituraDiaria, LogAtividade, Loja, Shopping } from "../models/index.js";
+import { BlynkLeituraDiaria, LogAtividade, Loja, Maquina, Shopping } from "../models/index.js";
 import {
   ALVOS_REINICIO,
   BlynkServiceError,
-  acharDispositivoPorNome,
   blynkConfigurado,
   blynkSimulado,
   fichasPorValor,
   lerPinos,
+  ligarTrocadoras,
   limparCacheBlynk,
   listarDispositivos,
   mesesDoAnoBlynk,
@@ -21,8 +21,10 @@ import {
 } from "../services/blynk.js";
 import { faturamentoDiaSimulado } from "../services/blynkSimulador.js";
 
-// Tela Blynk: trocadoras de ficha das lojas (faturamento, vendas, fichas e
-// reinício remoto). Integração trazida do sistema Agarra Mais.
+// Tela Blynk: trocadoras de ficha (faturamento, vendas, fichas e reinício
+// remoto). Integração trazida do sistema Agarra Mais. Cada trocadora do
+// Blynk fica ligada a uma MÁQUINA do sistema com categoria TROCADORA (uma
+// loja pode ter duas ou mais), ver ligarTrocadoras em services/blynkService.js.
 
 const fuso = "America/Sao_Paulo";
 const dataSP = (d = new Date()) =>
@@ -44,32 +46,22 @@ const naoConfigurado = () =>
     503,
   );
 
-const lojasAtivas = () =>
-  Loja.findAll({
-    where: { ativo: true },
-    attributes: ["id", "nome", "tipo", "shoppingId", "blynkDeviceId"],
-    include: [{ model: Shopping, as: "shopping", attributes: ["id", "nome"], required: false }],
-    order: [["nome", "ASC"]],
+// Máquinas trocadoras ativas que estão numa loja ativa
+const trocadorasDoSistema = () =>
+  Maquina.findAll({
+    where: { ativo: true, categoriaGeradora: "TROCADORA", lojaId: { [Op.ne]: null } },
+    attributes: ["id", "codigo", "nome", "lojaId", "blynkDeviceId"],
+    include: [
+      {
+        model: Loja,
+        as: "loja",
+        attributes: ["id", "nome", "tipo", "shoppingId"],
+        where: { ativo: true },
+        include: [{ model: Shopping, as: "shopping", attributes: ["id", "nome"], required: false }],
+      },
+    ],
+    order: [["codigo", "ASC"]],
   });
-
-// Liga cada loja à sua trocadora: a cadastrada na loja (blynkDeviceId) ou a
-// que casa pelo nome (desde que ninguém tenha cadastrado aquela trocadora).
-const vincular = (lojas, dispositivos) => {
-  const cadastrados = new Set(lojas.map((l) => String(l.blynkDeviceId || "")).filter(Boolean));
-  const livres = dispositivos.filter((d) => !cadastrados.has(String(d.id)));
-  const porLoja = new Map();
-  for (const loja of lojas) {
-    if (loja.blynkDeviceId) {
-      const d = dispositivos.find((x) => String(x.id) === String(loja.blynkDeviceId));
-      porLoja.set(loja.id, d ? { dispositivo: d, vinculo: "cadastrado" } : { dispositivo: null, vinculo: "sumiu" });
-      continue;
-    }
-    const d = acharDispositivoPorNome(loja.nome, livres);
-    if (d) porLoja.set(loja.id, { dispositivo: d, vinculo: "pelo_nome" });
-  }
-  const usados = new Set([...porLoja.values()].map((v) => v.dispositivo && String(v.dispositivo.id)).filter(Boolean));
-  return { porLoja, semLoja: dispositivos.filter((d) => !usados.has(String(d.id))) };
-};
 
 const resumoLoja = (loja) => ({
   id: loja.id,
@@ -77,19 +69,32 @@ const resumoLoja = (loja) => ({
   tipo: loja.tipo,
   shopping: loja.shopping ? { id: loja.shopping.id, nome: loja.shopping.nome } : null,
 });
+const resumoMaquina = (m) => ({ id: m.id, codigo: m.codigo, nome: m.nome });
+
+// Para o simulador: uma trocadora "do Blynk" por máquina trocadora
+const paraSimulador = (maquinas) =>
+  maquinas.map((m) => ({ id: m.id, codigo: m.codigo, loja: { id: m.loja.id, nome: m.loja.nome } }));
+
+const carregarLigacoes = async () => {
+  const maquinas = await trocadorasDoSistema();
+  const dispositivos = await listarDispositivos(paraSimulador(maquinas));
+  const { porMaquina, semMaquina } = ligarTrocadoras(maquinas, dispositivos);
+  return { maquinas, dispositivos, porMaquina, semMaquina };
+};
 
 // Grava (ou sobe) o dia da trocadora. O dia é o da última atualização do
 // "Total do dia" (V10), não o do relógio: logo depois da meia-noite a placa
 // ainda pode estar com o dia anterior.
-const gravarLeitura = async (loja, deviceId, pinos) => {
+const gravarLeitura = async (maquina, deviceId, pinos) => {
   const agora = resumoAtualBlynk(pinos);
   const data = dataSP(agora.atualizadoEm || new Date());
   await sequelize.query(
     `INSERT INTO blynk_leituras_diarias
-       (id, loja_id, device_id, data, total, cartao_pix, dinheiro, qtd_pix, fichas_contador, simulado, "createdAt", "updatedAt")
-     VALUES (gen_random_uuid(), :lojaId, :deviceId, :data, :total, :cartaoPix, :dinheiro, :qtdPix, :fichas, :simulado, now(), now())
-     ON CONFLICT (loja_id, data) DO UPDATE SET
-       device_id = EXCLUDED.device_id,
+       (id, loja_id, maquina_id, device_id, data, total, cartao_pix, dinheiro, qtd_pix, fichas_contador, simulado, "createdAt", "updatedAt")
+     VALUES (gen_random_uuid(), :lojaId, :maquinaId, :deviceId, :data, :total, :cartaoPix, :dinheiro, :qtdPix, :fichas, :simulado, now(), now())
+     ON CONFLICT (device_id, data) DO UPDATE SET
+       loja_id = EXCLUDED.loja_id,
+       maquina_id = EXCLUDED.maquina_id,
        total = GREATEST(blynk_leituras_diarias.total, EXCLUDED.total),
        cartao_pix = GREATEST(blynk_leituras_diarias.cartao_pix, EXCLUDED.cartao_pix),
        dinheiro = GREATEST(blynk_leituras_diarias.dinheiro, EXCLUDED.dinheiro),
@@ -98,7 +103,8 @@ const gravarLeitura = async (loja, deviceId, pinos) => {
        "updatedAt" = now()`,
     {
       replacements: {
-        lojaId: loja.id,
+        lojaId: maquina.loja.id,
+        maquinaId: maquina.id,
         deviceId: String(deviceId),
         data,
         total: agora.dia.total,
@@ -117,12 +123,13 @@ const preencherHistoricoSimulado = async (itens, inicio, fim) => {
   if (!blynkSimulado()) return;
   const hoje = dataSP();
   const linhas = [];
-  for (const { loja, dispositivo } of itens) {
+  for (const { maquina, dispositivo } of itens) {
     for (let d = new Date(`${inicio}T12:00:00Z`); dataSP(d) <= fim && dataSP(d) < hoje; d.setUTCDate(d.getUTCDate() + 1)) {
       const [a, m, dia] = d.toISOString().slice(0, 10).split("-").map(Number);
       const f = faturamentoDiaSimulado(dispositivo.id, a, m, dia);
       linhas.push({
-        lojaId: loja.id,
+        lojaId: maquina.loja.id,
+        maquinaId: maquina.id,
         deviceId: String(dispositivo.id),
         data: d.toISOString().slice(0, 10),
         total: f.total,
@@ -210,26 +217,27 @@ const calcularPeriodo = ({ pinos, leituras, inicio, fim, hoje, precoFicha }) => 
       total: n(l.total),
       cartaoPix: n(l.cartaoPix),
       dinheiro: n(l.dinheiro),
-      qtdPix: n(l.qtdPix),
       fichasAprox: precoFicha > 0 ? Math.round(n(l.total) / precoFicha) : null,
     })),
   };
 };
 
-// Uma rodada de leitura de todas as trocadoras vinculadas (painel e job)
+// Uma rodada de leitura das trocadoras ligadas (painel e job)
 const lerTrocadoras = async (itens) =>
   Promise.all(
-    itens.map(async ({ loja, dispositivo, vinculo }) => {
+    itens.map(async ({ maquina, dispositivo, vinculo }) => {
       const base = {
-        loja: resumoLoja(loja),
+        id: maquina.id,
+        maquina: resumoMaquina(maquina),
+        loja: resumoLoja(maquina.loja),
         trocadora: dispositivo
           ? { id: dispositivo.id, nome: dispositivo.nome, status: dispositivo.status, ultimoReporte: dispositivo.ultimoReporte, vinculo }
           : null,
       };
-      if (!dispositivo) return { ...base, erro: "A trocadora cadastrada na loja não aparece mais na conta do Blynk." };
+      if (!dispositivo) return { ...base, erro: "A trocadora do Blynk gravada nesta máquina não aparece mais na conta do Blynk." };
       try {
         const pinos = await lerPinos(dispositivo.id);
-        await gravarLeitura(loja, dispositivo.id, pinos).catch((e) => console.error("[Blynk] gravar leitura:", e.message));
+        await gravarLeitura(maquina, dispositivo.id, pinos).catch((e) => console.error("[Blynk] gravar leitura:", e.message));
         return { ...base, pinos };
       } catch (err) {
         return { ...base, erro: err.message };
@@ -237,44 +245,47 @@ const lerTrocadoras = async (itens) =>
     }),
   );
 
+const itensLigados = (maquinas, porMaquina) =>
+  maquinas.filter((m) => porMaquina.has(m.id)).map((maquina) => ({ maquina, ...porMaquina.get(maquina.id) }));
+
 export const registrarLeiturasBlynk = async () => {
   if (!blynkConfigurado() || blynkSimulado()) return;
-  const lojas = await lojasAtivas();
-  const dispositivos = await listarDispositivos(lojas);
-  const { porLoja } = vincular(lojas, dispositivos);
-  const itens = lojas
-    .filter((l) => porLoja.get(l.id)?.dispositivo)
-    .map((loja) => ({ loja, ...porLoja.get(loja.id) }));
-  const lidas = await lerTrocadoras(itens);
+  const { maquinas, porMaquina } = await carregarLigacoes();
+  const lidas = await lerTrocadoras(itensLigados(maquinas, porMaquina).filter((i) => i.dispositivo));
   const falhas = lidas.filter((l) => l.erro).length;
   if (falhas) console.warn(`[Blynk] leitura automática: ${falhas} de ${lidas.length} trocadoras falharam`);
 };
 
-// Reinícios em andamento/terminados (memória do servidor): a tela acompanha
-// o display da trocadora ao vivo
+// Reinícios em andamento/terminados por máquina (memória do servidor): a
+// tela acompanha o display da trocadora ao vivo
 const reinicios = new Map();
 
-const resolverTrocadoraDaLoja = async (lojaId) => {
+const resolverTrocadora = async (maquinaId) => {
   if (!blynkConfigurado()) throw naoConfigurado();
-  const lojas = await lojasAtivas();
-  const loja = lojas.find((l) => l.id === lojaId);
-  if (!loja) throw new BlynkServiceError("Loja não encontrada (ou inativa).", 404);
-  const dispositivos = await listarDispositivos(lojas);
-  const { porLoja } = vincular(lojas, dispositivos);
-  const v = porLoja.get(loja.id);
-  if (!v?.dispositivo) throw new BlynkServiceError(`A loja ${loja.nome} não tem trocadora no Blynk.`, 404);
-  return { loja, dispositivo: v.dispositivo };
+  const { maquinas, porMaquina } = await carregarLigacoes();
+  const maquina = maquinas.find((m) => m.id === maquinaId);
+  if (!maquina) throw new BlynkServiceError("Máquina trocadora não encontrada (ou inativa).", 404);
+  const v = porMaquina.get(maquina.id);
+  if (!v?.dispositivo) {
+    throw new BlynkServiceError(
+      `A trocadora ${maquina.codigo} (${maquina.loja.nome}) não está ligada a nenhuma trocadora do Blynk.`,
+      404,
+    );
+  }
+  return { maquina, dispositivo: v.dispositivo };
 };
 
-// Shoppings e lojas que têm trocadora (para os filtros da tela)
-const opcoesDosFiltros = (lojas, porLoja) => {
-  const comTrocadora = lojas.filter((l) => porLoja?.get(l.id)?.dispositivo);
+// Shoppings e lojas que têm trocadora ligada (para os filtros da tela)
+const opcoesDosFiltros = (maquinas, porMaquina) => {
+  const lojas = new Map();
   const shoppings = new Map();
-  for (const l of comTrocadora) if (l.shopping) shoppings.set(l.shopping.id, { id: l.shopping.id, nome: l.shopping.nome });
-  return {
-    shoppings: [...shoppings.values()].sort((a, b) => a.nome.localeCompare(b.nome)),
-    lojas: comTrocadora.map((l) => ({ id: l.id, nome: l.nome, tipo: l.tipo, shoppingId: l.shoppingId })),
-  };
+  for (const m of maquinas) {
+    if (!porMaquina.get(m.id)?.dispositivo) continue;
+    lojas.set(m.loja.id, { id: m.loja.id, nome: m.loja.nome, tipo: m.loja.tipo, shoppingId: m.loja.shoppingId });
+    if (m.loja.shopping) shoppings.set(m.loja.shopping.id, { id: m.loja.shopping.id, nome: m.loja.shopping.nome });
+  }
+  const porNome = (a, b) => a.nome.localeCompare(b.nome);
+  return { shoppings: [...shoppings.values()].sort(porNome), lojas: [...lojas.values()].sort(porNome) };
 };
 
 const blynkController = {
@@ -282,12 +293,6 @@ const blynkController = {
   async painel(req, res) {
     try {
       const { inicio, fim, hoje } = lerPeriodo(req);
-      const todas = await lojasAtivas();
-      const filtradas = todas.filter(
-        (l) =>
-          (!req.query.shoppingId || l.shoppingId === req.query.shoppingId) &&
-          (!req.query.lojaId || l.id === req.query.lojaId),
-      );
 
       if (!blynkConfigurado()) {
         return res.json({
@@ -295,34 +300,46 @@ const blynkController = {
           simulado: false,
           periodo: { inicio, fim, hoje },
           trocadoras: [],
-          lojasSemTrocadora: filtradas.map(resumoLoja),
-          dispositivosSemLoja: [],
-          opcoes: opcoesDosFiltros([], null),
+          maquinasSemTrocadora: [],
+          dispositivosSemMaquina: [],
+          opcoes: { shoppings: [], lojas: [] },
         });
       }
 
-      const dispositivos = await listarDispositivos(todas);
-      const { porLoja, semLoja } = vincular(todas, dispositivos);
-      const itens = filtradas
-        .filter((l) => porLoja.has(l.id))
-        .map((loja) => ({ loja, ...porLoja.get(loja.id) }));
+      const { maquinas, porMaquina, semMaquina } = await carregarLigacoes();
+      const filtradas = maquinas.filter(
+        (m) =>
+          (!req.query.shoppingId || m.loja.shoppingId === req.query.shoppingId) &&
+          (!req.query.lojaId || m.loja.id === req.query.lojaId),
+      );
+      const itens = itensLigados(filtradas, porMaquina);
 
       await preencherHistoricoSimulado(itens.filter((i) => i.dispositivo), inicio, fim);
       const lidas = await lerTrocadoras(itens);
 
-      const leituras = itens.length
+      const devices = itens.filter((i) => i.dispositivo).map((i) => String(i.dispositivo.id));
+      const leituras = devices.length
         ? await BlynkLeituraDiaria.findAll({
-            where: { lojaId: { [Op.in]: itens.map((i) => i.loja.id) }, data: { [Op.between]: [inicio, fim] } },
+            where: { deviceId: { [Op.in]: devices }, data: { [Op.between]: [inicio, fim] } },
             order: [["data", "ASC"]],
             raw: true,
           })
         : [];
 
+      // Quantas trocadoras cada loja tem (a tela mostra o código quando são várias)
+      const porLoja = new Map();
+      for (const m of maquinas) porLoja.set(m.loja.id, (porLoja.get(m.loja.id) || 0) + 1);
+
       const trocadoras = lidas.map(({ pinos, ...item }) => {
-        if (!pinos) return item;
+        const extra = {
+          trocadorasNaLoja: porLoja.get(item.loja.id) || 1,
+          reinicio: reinicios.get(item.id)?.emAndamento ? { emAndamento: true } : null,
+        };
+        if (!pinos) return { ...item, ...extra };
         const agora = resumoAtualBlynk(pinos);
         return {
           ...item,
+          ...extra,
           estado: statusTrocadora(pinos, item.trocadora),
           agora,
           meses: mesesDoAnoBlynk(pinos),
@@ -330,13 +347,12 @@ const blynkController = {
           precoFicha: agora.precoFicha,
           periodo: calcularPeriodo({
             pinos,
-            leituras: leituras.filter((l) => l.lojaId === item.loja.id),
+            leituras: leituras.filter((l) => l.deviceId === String(item.trocadora.id)),
             inicio,
             fim,
             hoje,
             precoFicha: agora.precoFicha,
           }),
-          reinicio: reinicios.get(item.loja.id)?.emAndamento ? { emAndamento: true } : null,
         };
       });
 
@@ -345,9 +361,13 @@ const blynkController = {
         simulado: blynkSimulado(),
         periodo: { inicio, fim, hoje },
         trocadoras,
-        lojasSemTrocadora: filtradas.filter((l) => !porLoja.has(l.id)).map(resumoLoja),
-        dispositivosSemLoja: semLoja.map((d) => ({ id: d.id, nome: d.nome, status: d.status })),
-        opcoes: opcoesDosFiltros(todas, porLoja),
+        maquinasSemTrocadora: filtradas
+          .filter((m) => !porMaquina.get(m.id)?.dispositivo)
+          .map((m) => ({ maquina: resumoMaquina(m), loja: resumoLoja(m.loja) })),
+        dispositivosSemMaquina: semMaquina.map((d) => ({ id: d.id, nome: d.nome, status: d.status })),
+        // Todas as trocadoras do Blynk (para trocar a ligação de uma máquina)
+        dispositivos: (await listarDispositivos(paraSimulador(maquinas))).map((d) => ({ id: d.id, nome: d.nome, status: d.status })),
+        opcoes: opcoesDosFiltros(maquinas, porMaquina),
         lidoEm: new Date(),
       });
     } catch (err) {
@@ -355,16 +375,18 @@ const blynkController = {
     }
   },
 
-  // GET /api/blynk/lojas/:lojaId/ultimas-vendas: o mesmo que "i > Fat >
+  // GET /api/blynk/maquinas/:maquinaId/ultimas-vendas: o mesmo que "i > Fat >
   // Últimas Vendas" no app, com quantas fichas cada venda soltou
   async ultimasVendas(req, res) {
     try {
-      const { loja, dispositivo } = await resolverTrocadoraDaLoja(req.params.lojaId);
+      const { maquina, dispositivo } = await resolverTrocadora(req.params.maquinaId);
       const pinos = await lerPinos(dispositivo.id);
-      const vendas = dispositivo.status && dispositivo.status !== "ONLINE" ? [] : await ultimasVendas(dispositivo.id);
+      const offline = Boolean(dispositivo.status && dispositivo.status !== "ONLINE");
+      const vendas = offline ? [] : await ultimasVendas(dispositivo.id);
       return res.json({
-        loja: resumoLoja(loja),
-        offline: Boolean(dispositivo.status && dispositivo.status !== "ONLINE"),
+        maquina: resumoMaquina(maquina),
+        loja: resumoLoja(maquina.loja),
+        offline,
         precoFicha: Number(pinos[PINOS.precoFicha]?.valor ?? 0) / 100,
         pacotes: pacotesTrocadora(pinos),
         vendas: vendas.map((v) => ({ ...v, fichas: fichasPorValor(pinos, v.valor) })),
@@ -374,30 +396,48 @@ const blynkController = {
     }
   },
 
-  // PUT /api/blynk/lojas/:lojaId/trocadora { deviceId } (null = volta a casar pelo nome)
-  async vincularTrocadora(req, res) {
+  // PUT /api/blynk/maquinas/:maquinaId/trocadora { deviceId } (null = volta a casar pelo nome)
+  // Uma trocadora do Blynk fica em uma máquina só: sai de onde estava.
+  async ligarTrocadora(req, res) {
     try {
       if (!blynkConfigurado()) throw naoConfigurado();
-      const loja = await Loja.findByPk(req.params.lojaId);
-      if (!loja) return res.status(404).json({ error: "Loja não encontrada." });
+      const maquina = await Maquina.findByPk(req.params.maquinaId, {
+        include: [{ model: Loja, as: "loja", attributes: ["id", "nome"] }],
+      });
+      if (!maquina || maquina.categoriaGeradora !== "TROCADORA") {
+        return res.status(404).json({ error: "Máquina trocadora não encontrada." });
+      }
       const deviceId = req.body?.deviceId;
       if (deviceId === null || deviceId === undefined || deviceId === "") {
-        await loja.update({ blynkDeviceId: null });
+        await maquina.update({ blynkDeviceId: null });
         limparCacheBlynk();
-        return res.json({ loja: { id: loja.id, nome: loja.nome }, trocadora: null });
+        return res.json({ maquina: resumoMaquina(maquina), trocadora: null });
       }
-      const dispositivos = await listarDispositivos(await lojasAtivas());
+      const { dispositivos } = await carregarLigacoes();
       const dispositivo = dispositivos.find((d) => String(d.id) === String(deviceId));
       if (!dispositivo) return res.status(404).json({ error: "Essa trocadora não está na conta do Blynk." });
-      await loja.update({ blynkDeviceId: String(dispositivo.id) });
+      await Maquina.update(
+        { blynkDeviceId: null },
+        { where: { blynkDeviceId: String(dispositivo.id), id: { [Op.ne]: maquina.id } } },
+      );
+      await maquina.update({ blynkDeviceId: String(dispositivo.id) });
       limparCacheBlynk();
-      return res.json({ loja: { id: loja.id, nome: loja.nome }, trocadora: dispositivo });
+      LogAtividade.create({
+        usuarioId: req.usuario.id,
+        acao: "BLYNK_LIGAR_TROCADORA",
+        entidade: "Maquina",
+        entidadeId: maquina.id,
+        detalhes: { maquina: maquina.codigo, loja: maquina.loja?.nome, deviceId: dispositivo.id, nomeNoBlynk: dispositivo.nome },
+        ipAddress: req.ip,
+        userAgent: req.get("user-agent"),
+      }).catch((e) => console.error("[Blynk] Erro ao gravar log:", e.message));
+      return res.json({ maquina: resumoMaquina(maquina), trocadora: dispositivo });
     } catch (err) {
-      return responderErro(res, err, "Vincular a trocadora");
+      return responderErro(res, err, "Ligar a trocadora");
     }
   },
 
-  // POST /api/blynk/lojas/:lojaId/reiniciar { alvo: maquina|hopper|noteiro, motivo, confirmado: true }
+  // POST /api/blynk/maquinas/:maquinaId/reiniciar { alvo: maquina|hopper|noteiro, motivo, confirmado: true }
   // Começa o reinício e responde na hora; a tela acompanha em GET .../reinicio.
   async reiniciar(req, res) {
     try {
@@ -409,17 +449,22 @@ const blynkController = {
         return res.status(400).json({ error: "Confirme o reinício na tela antes de enviar." });
       }
       const motivo = String(req.body?.motivo || "").trim().slice(0, 500) || null;
-      const { loja, dispositivo } = await resolverTrocadoraDaLoja(req.params.lojaId);
+      const { maquina, dispositivo } = await resolverTrocadora(req.params.maquinaId);
+      const rotulo = `${maquina.loja.nome} (trocadora ${maquina.codigo})`;
       if (dispositivo.status && dispositivo.status !== "ONLINE") {
-        return res.status(409).json({ error: `A trocadora da loja ${loja.nome} está ${dispositivo.status}. Não dá para reiniciar remoto.` });
+        return res
+          .status(409)
+          .json({ error: `A trocadora ${rotulo} está ${dispositivo.status} no Blynk. Não dá para reiniciar remoto.` });
       }
-      if (reinicios.get(loja.id)?.emAndamento) {
+      if (reinicios.get(maquina.id)?.emAndamento) {
         return res.status(409).json({ error: "Já tem um reinício em andamento nessa trocadora. Espere terminar." });
       }
 
       const estado = {
-        lojaId: loja.id,
-        loja: loja.nome,
+        maquinaId: maquina.id,
+        loja: maquina.loja.nome,
+        maquina: maquina.codigo,
+        nomeNoBlynk: dispositivo.nome,
         alvo,
         emAndamento: true,
         inicio: new Date(),
@@ -430,7 +475,7 @@ const blynkController = {
         resultado: null,
         erro: null,
       };
-      reinicios.set(loja.id, estado);
+      reinicios.set(maquina.id, estado);
       const onLcd = (lcd) => {
         const ultima = estado.linhaDoTempo[estado.linhaDoTempo.length - 1];
         if (ultima?.lcd !== lcd) estado.linhaDoTempo.push({ lcd, em: new Date() });
@@ -450,11 +495,12 @@ const blynkController = {
           LogAtividade.create({
             usuarioId: req.usuario.id,
             acao: "BLYNK_REINICIAR",
-            entidade: "Loja",
-            entidadeId: loja.id,
+            entidade: "Maquina",
+            entidadeId: maquina.id,
             detalhes: {
-              loja: loja.nome,
-              trocadora: dispositivo.nome,
+              loja: maquina.loja.nome,
+              maquina: maquina.codigo,
+              nomeNoBlynk: dispositivo.nome,
               deviceId: dispositivo.id,
               alvo,
               motivo,
@@ -474,9 +520,9 @@ const blynkController = {
     }
   },
 
-  // GET /api/blynk/lojas/:lojaId/reinicio: como está o último reinício
+  // GET /api/blynk/maquinas/:maquinaId/reinicio: como está o último reinício
   async statusReinicio(req, res) {
-    return res.json(reinicios.get(req.params.lojaId) || null);
+    return res.json(reinicios.get(req.params.maquinaId) || null);
   },
 };
 

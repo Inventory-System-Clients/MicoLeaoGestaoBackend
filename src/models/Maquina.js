@@ -179,6 +179,13 @@ const Maquina = sequelize.define(
       comment:
         "false = máquina não entrega prêmio: sem produto, sem abastecimento e sem contador OUT na movimentação",
     },
+    // Trocadora do Blynk (blynk.cloud) desta máquina, para máquina com
+    // categoriaGeradora TROCADORA. Vazio: casa pelo nome (services/blynkService.js).
+    blynkDeviceId: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
+      field: "blynk_device_id",
+    },
     telemetria: {
       type: DataTypes.STRING(100),
       allowNull: true,

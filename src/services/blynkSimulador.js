@@ -121,16 +121,24 @@ const montarPinos = (deviceId) => {
   return pinos;
 };
 
-// Uma trocadora por loja ativa (menos depósito); a última fica OFFLINE para a
-// tela mostrar os dois estados.
-export const listarDispositivosBlynk = async (lojas = []) => {
-  const candidatas = lojas.filter((l) => !/dep[óo]sito/i.test(l.nome || ""));
-  return candidatas.map((loja, i) => ({
-    id: BASE_ID + i + 1,
-    nome: `Trocadora ${loja.nome}`,
-    status: i === candidatas.length - 1 && candidatas.length > 1 ? "OFFLINE" : "ONLINE",
+// Uma trocadora "do Blynk" por máquina trocadora do sistema, com nomes no
+// estilo da conta real ("JL Shopping Campo Limpo 1", "JL Shopping Campo
+// Limpo 2"), mais uma que não é de nenhuma máquina. A última fica OFFLINE.
+export const listarDispositivosBlynk = async (maquinas = []) => {
+  const porLoja = new Map();
+  for (const m of maquinas) porLoja.set(m.loja.id, [...(porLoja.get(m.loja.id) || []), m]);
+  const nomes = [];
+  for (const lista of porLoja.values()) {
+    const base = String(lista[0].loja.nome).replace(/\s*-\s*Loja\s*\d+\s*$/i, "").replace(/^Shopping\s+/i, "");
+    lista.forEach((m, i) => nomes.push({ chave: m.id, nome: lista.length > 1 ? `JL Shopping ${base} ${i + 1}` : `JL Shopping ${base}` }));
+  }
+  nomes.push({ chave: "fantasma", nome: "JL Shopping Fantasma" });
+  return nomes.map((d, i) => ({
+    id: BASE_ID + Math.floor(sorteio(d.chave) * 90000) + i,
+    nome: d.nome,
+    status: i === nomes.length - 2 && nomes.length > 2 ? "OFFLINE" : "ONLINE",
     templateId: 295728,
-    ultimoReporte: new Date(Date.now() - (i === candidatas.length - 1 ? 3 * 3600e3 : 20e3)),
+    ultimoReporte: new Date(Date.now() - 20e3),
   }));
 };
 

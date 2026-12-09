@@ -133,16 +133,27 @@ const startServer = async () => {
 
     // Sync database - cria novas tabelas/colunas mas não altera existentes
     // Para evitar erros de sintaxe SQL ao adicionar constraints
+    // Blynk: a 1ª versão (09/12/2026, manhã) gravava um dia por LOJA; agora é
+    // por trocadora (máquina). A tabela só tinha horas de leitura: recria.
+    {
+      const qi = sequelize.getQueryInterface();
+      const colunas = await qi.describeTable("blynk_leituras_diarias").catch(() => null);
+      if (colunas && !colunas.maquina_id) {
+        await qi.dropTable("blynk_leituras_diarias");
+        console.log("♻️ blynk_leituras_diarias recriada (agora por trocadora)");
+      }
+    }
     await sequelize.sync();
     console.log("✅ Database sincronizado!");
     {
-      // Trocadora do Blynk vinculada à loja (tela Blynk). Logo após o sync:
-      // qualquer consulta de Loja já lê essa coluna.
+      // Trocadora do Blynk ligada à máquina trocadora (tela Blynk). Logo após
+      // o sync: qualquer consulta de Maquina já lê essa coluna.
+      // (lojas.blynk_device_id, da 1ª versão de 09/12, ficou sem uso.)
       const { DataTypes } = await import("sequelize");
-      const colunas = await sequelize.getQueryInterface().describeTable("lojas");
+      const colunas = await sequelize.getQueryInterface().describeTable("maquinas");
       if (!colunas.blynk_device_id) {
-        await sequelize.getQueryInterface().addColumn("lojas", "blynk_device_id", { type: DataTypes.STRING(30), allowNull: true });
-        console.log("✅ Coluna blynk_device_id adicionada em lojas!");
+        await sequelize.getQueryInterface().addColumn("maquinas", "blynk_device_id", { type: DataTypes.STRING(30), allowNull: true });
+        console.log("✅ Coluna blynk_device_id adicionada em maquinas!");
       }
     }
     // Extintor e contrato vencendo viram tarefa (Análise > Tarefas)
