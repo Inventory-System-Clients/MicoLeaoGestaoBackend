@@ -306,6 +306,23 @@ const faturamentoVendPago = async (maquinaId, inicio, fim) => {
   };
 };
 
+// Fichas lançadas no sistema (movimentações) nas máquinas da loja que
+// recebem ficha: todas menos as trocadoras e as Cascata
+const ehCascataMaquina = (m) =>
+  String(m.tipo || "").toLowerCase().includes("cascata") || String(m.nome || "").toLowerCase().includes("cascata");
+export const fichasLancadasNaLoja = async (lojaId, inicio, fim) => {
+  const maquinas = await Maquina.findAll({ where: { lojaId }, attributes: ["id", "nome", "tipo", "categoriaGeradora"], raw: true });
+  const ids = maquinas.filter((m) => m.categoriaGeradora !== "TROCADORA" && !ehCascataMaquina(m)).map((m) => m.id);
+  if (!ids.length) return 0;
+  const total = await Movimentacao.sum("fichas", {
+    where: {
+      maquinaId: { [Op.in]: ids },
+      dataColeta: { [Op.between]: [new Date(`${inicio}T00:00:00-03:00`), new Date(`${fim}T23:59:59-03:00`)] },
+    },
+  });
+  return Number(total || 0);
+};
+
 // Tudo que a tela precisa para fechar a máquina no período
 export const conferirMaquina = async (maquinaId, inicio, fim) => {
   const maquina = await Maquina.findByPk(maquinaId, {
@@ -321,6 +338,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
   let cartaoPix = null;
   let detalheCartao = null;
   let atualizadoEm = null;
+  let fichasTrocadora = null;
 
   if (ehTrocadora) {
     const blynk = await faturamentoTrocadoraNoPeriodo(maquina.id, inicio, fim).catch((e) => {
@@ -332,6 +350,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
       origem = blynk.nomeNoBlynk;
       dinheiroMaquina = blynk.dinheiro;
       cartaoPix = blynk.cartaoPix;
+      fichasTrocadora = blynk.fichas || null;
       if (blynk.diasSemLeitura > 0) {
         avisos.push(
           `O Blynk não tem o fechamento de ${blynk.diasSemLeitura} dia(s) do período: o sistema só guarda os dias desde 09/12/2026, e meses inteiros vêm exatos da trocadora. Prefira fechar por mês inteiro.`,
@@ -375,6 +394,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
     order: [["fim", "DESC"]],
     raw: true,
   });
+  const ultimo = await RegistroDinheiro.findOne({ where: { maquinaId: maquina.id }, attributes: ["fim"], order: [["fim", "DESC"]], raw: true });
   const trocadorasNaLoja = ehTrocadora
     ? await Maquina.count({ where: { lojaId: maquina.lojaId, ativo: true, categoriaGeradora: "TROCADORA" } })
     : 0;
@@ -389,6 +409,8 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
     cartaoPix,
     detalheCartao,
     atualizadoEm,
+    fichasTrocadora,
+    ultimoFim: ultimo?.fim || null,
     jaFechado,
     avisos,
     trocadorasNaLoja,
@@ -454,6 +476,58 @@ const registroDinheiroController = {
     } catch (err) {
       console.error("[RegistrarDinheiro] fechamentos:", err);
       return res.status(500).json({ error: "Não foi possível listar os fechamentos." });
+    }
+  },
+
+  // GET /registro-dinheiro/conferencia-loja?lojaId=&inicio=&fim=
+  // Todas as máquinas que fecham dinheiro na loja (trocadoras e geradoras),
+  // os malotes contados e livres, e as fichas: trocadoras (Blynk) x lançadas
+  async conferenciaLoja(req, res) {
+    try {
+      const inicio = diaDe(req.query.inicio);
+      const fim = diaDe(req.query.fim);
+      if (!req.query.lojaId || !DIA_RE.test(inicio) || !DIA_RE.test(fim) || fim < inicio) {
+        return res.status(400).json({ error: "Escolha a loja e um período válido." });
+      }
+      const loja = await Loja.findByPk(req.query.lojaId, { attributes: ["id", "nome", "tipo"] });
+      if (!loja) return res.status(404).json({ error: "Loja não encontrada." });
+      const maquinas = await Maquina.findAll({
+        where: { lojaId: loja.id, ativo: true, geradoraReceita: true },
+        attributes: ["id", "codigo", "categoriaGeradora"],
+        raw: true,
+      });
+      maquinas.sort(
+        (a, b) =>
+          (a.categoriaGeradora === "TROCADORA" ? 0 : 1) - (b.categoriaGeradora === "TROCADORA" ? 0 : 1) ||
+          String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }),
+      );
+      const conferencias = await Promise.all(maquinas.map((m) => conferirMaquina(m.id, inicio, fim)));
+      const lista = conferencias.filter(Boolean);
+      const malotes = lista[0]?.malotes || [];
+      const trocadoras = lista.filter((c) => c.maquina.tipo === "TROCADORA");
+      let fichas = null;
+      if (trocadoras.length) {
+        const comFichas = trocadoras.filter((c) => c.fichasTrocadora?.quantidade != null);
+        const soltas = comFichas.reduce((t, c) => t + c.fichasTrocadora.quantidade, 0);
+        const lancadas = await fichasLancadasNaLoja(loja.id, inicio, fim);
+        fichas = {
+          trocadoras: soltas,
+          exato: comFichas.length === trocadoras.length && comFichas.every((c) => c.fichasTrocadora.exato),
+          lancadas,
+          diferenca: comFichas.length ? lancadas - soltas : null,
+          semBlynk: trocadoras.length - comFichas.length,
+        };
+      }
+      return res.json({
+        loja: { id: loja.id, nome: loja.nome, tipo: loja.tipo },
+        periodo: { inicio, fim },
+        maquinas: lista.map(({ malotes: _m, ...c }) => c),
+        malotes,
+        fichas,
+      });
+    } catch (err) {
+      console.error("[RegistrarDinheiro] conferência da loja:", err);
+      return res.status(500).json({ error: "Não foi possível buscar os valores da loja." });
     }
   },
 
@@ -888,6 +962,18 @@ const registroDinheiroController = {
         fim: fimPeriodo,
       });
 
+      // Trocadora: fichas que ela soltou (Blynk) x fichas lançadas nas
+      // máquinas da loja. Com várias trocadoras na loja a conta é da loja
+      // inteira (a tela mostra); no registro fica só quando há uma.
+      let fichasTrocadoraNumero = null;
+      let fichasLancadasNumero = null;
+      if (conferencia?.fichasTrocadora?.quantidade != null) {
+        fichasTrocadoraNumero = conferencia.fichasTrocadora.quantidade;
+        if (conferencia.trocadorasNaLoja <= 1) {
+          fichasLancadasNumero = await fichasLancadasNaLoja(loja, diaDe(inicio), diaDe(fim));
+        }
+      }
+
       // Desde 26/11/2026 o Blink é faturamento: soma no valor contado
       const valorContadoTotal =
         valorDinheiroNumero + valorCartaoPixNumero + (blinkFornecido ? valorBlinkNumero : 0);
@@ -900,9 +986,13 @@ const registroDinheiroController = {
 
       // Fichas informadas x sistema (loja ou máquina), se foram informadas
       const diferencaFichasBlink =
-        fichasBlinkFornecido && quantidadeFichasBlinkNumero !== null
-          ? quantidadeFichasSistema - quantidadeFichasBlinkNumero
-          : null;
+        fichasTrocadoraNumero !== null
+          ? fichasLancadasNumero !== null
+            ? fichasLancadasNumero - fichasTrocadoraNumero
+            : null
+          : fichasBlinkFornecido && quantidadeFichasBlinkNumero !== null
+            ? quantidadeFichasSistema - quantidadeFichasBlinkNumero
+            : null;
 
       const dadosRegistro = {
         lojaId: loja,
@@ -919,8 +1009,8 @@ const registroDinheiroController = {
         valorEsperadoSistema: Number(valorEsperadoSistema.toFixed(2)),
         diferenca,
         diferencaBlink,
-        quantidadeFichasBlink: quantidadeFichasBlinkNumero,
-        quantidadeFichasSistema,
+        quantidadeFichasBlink: fichasTrocadoraNumero ?? quantidadeFichasBlinkNumero,
+        quantidadeFichasSistema: fichasTrocadoraNumero !== null ? fichasLancadasNumero : quantidadeFichasSistema,
         diferencaFichasBlink,
         blinkNoTotal: true,
         fonteConferencia: conferencia?.fonte || null,

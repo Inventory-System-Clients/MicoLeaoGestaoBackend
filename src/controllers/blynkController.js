@@ -548,9 +548,34 @@ export const faturamentoTrocadoraNoPeriodo = async (maquinaId, inicio, fim) => {
   });
   const agora = resumoAtualBlynk(pinos);
   const periodo = calcularPeriodo({ pinos, leituras, inicio, fim: fim > hoje ? hoje : fim, hoje, precoFicha: agora.precoFicha });
+  // Fichas soltas no período. A placa só guarda o total do mês passado
+  // (V26, exato). Fora isso, estima pelo valor vendido / preço da ficha,
+  // corrigido pelo bônus dos combos que a própria trocadora deu no mês passado.
+  const [anoHoje, mesHoje] = hoje.split("-").map(Number);
+  const mesPassado = new Date(Date.UTC(anoHoje, mesHoje - 2, 1));
+  const aMP = mesPassado.getUTCFullYear();
+  const mMP = mesPassado.getUTCMonth() + 1;
+  const inicioMP = `${aMP}-${p2(mMP)}-01`;
+  const fimMP = `${aMP}-${p2(mMP)}-${p2(ultimoDiaDoMes(aMP, mMP))}`;
+  const fichasMesPassado = n(agora.fichasUltimoMes);
+  const totalMesPassado = aMP === anoHoje ? n(mesesDoAnoBlynk(pinos)[mMP - 1]?.total) : 0;
+  const fator =
+    fichasMesPassado > 0 && totalMesPassado > 0 && agora.precoFicha > 0
+      ? fichasMesPassado / (totalMesPassado / agora.precoFicha)
+      : 1;
+  const fichas =
+    inicio === inicioMP && fim === fimMP && fichasMesPassado > 0
+      ? { quantidade: Math.round(fichasMesPassado), exato: true }
+      : {
+          quantidade: agora.precoFicha > 0 ? Math.round((periodo.total / agora.precoFicha) * fator) : null,
+          exato: false,
+          bonusCombos: Number(((fator - 1) * 100).toFixed(1)),
+        };
+
   return {
     nomeNoBlynk: dispositivo.nome,
     status: dispositivo.status,
+    fichas,
     dinheiro: Number(periodo.dinheiro.toFixed(2)),
     cartaoPix: Number(periodo.cartaoPix.toFixed(2)),
     total: Number(periodo.total.toFixed(2)),

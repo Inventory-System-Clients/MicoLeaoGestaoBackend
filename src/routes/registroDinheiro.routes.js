@@ -13,6 +13,10 @@ router.get("/valor-esperado", requireAdmin, registroDinheiroController.valorEspe
 // contados da loja + dinheiro e cartão/Pix da máquina (Blynk ou Vending Pago)
 router.get("/conferencia", requireAdmin, registroDinheiroController.conferencia);
 
+// GET /registro-dinheiro/conferencia-loja — todas as máquinas da loja de uma
+// vez (fechar várias juntas) + fichas das trocadoras x lançadas
+router.get("/conferencia-loja", requireAdmin, registroDinheiroController.conferenciaLoja);
+
 // GET /registro-dinheiro/fechamentos — quais máquinas já foram fechadas no período
 router.get("/fechamentos", requireAdmin, registroDinheiroController.fechamentos);
 
