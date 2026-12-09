@@ -257,7 +257,7 @@ export const alertasManutencaoAtrasada = async (req, res) => {
     const manutencoes = await Manutencao.findAll({
       where: { status: { [Op.in]: STATUS_ABERTOS } },
       include: [
-        { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome"] },
+        { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome", "tipo"] },
         { model: Loja, as: "loja", attributes: ["id", "nome"] },
       ],
     });
@@ -317,7 +317,7 @@ export const alertasManutencaoRecorrente = async (req, res) => {
     const manutencoesAbertas = await Manutencao.findAll({
       where: { status: { [Op.in]: STATUS_ABERTOS }, maquinaId: { [Op.ne]: null } },
       include: [
-        { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome"] },
+        { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome", "tipo"] },
       ],
     });
 
@@ -1517,7 +1517,7 @@ export const obterHistoricoMaquina = async (req, res) => {
     const { maquinaId } = req.params;
 
     const maquina = await Maquina.findByPk(maquinaId, {
-      attributes: ["id", "codigo", "nome"],
+      attributes: ["id", "codigo", "nome", "tipo"],
     });
 
     if (!maquina) {

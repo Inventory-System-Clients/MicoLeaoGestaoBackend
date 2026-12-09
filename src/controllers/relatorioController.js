@@ -588,6 +588,7 @@ export const buscarAlertasDeInconsistencia = async (req, res) => {
           tipo: "inconsistencia_contador",
           maquinaId: maquina.id,
           maquinaNome: maquina.nome,
+          maquinaTipo: maquina.tipo,
           lojaNome: maquina.loja?.nome || null,
           contador_out: atual.contadorOut || 0,
           contador_in: atual.contadorIn || 0,
@@ -800,7 +801,12 @@ export const alertasEstoque = async (req, res) => {
     const porPagina = Math.min(100, Math.max(1, Number.parseInt(req.query.porPagina, 10) || 8));
     const paginado = Boolean(req.query.pagina);
 
-    const whereMaquina = { ativo: true };
+    // Trocadora e máquina que não entrega prêmio não têm estoque de prêmio
+    const whereMaquina = {
+      ativo: true,
+      entregaPremio: true,
+      [Op.or]: [{ categoriaGeradora: null }, { categoriaGeradora: { [Op.ne]: "TROCADORA" } }],
+    };
     if (lojaId) {
       whereMaquina.lojaId = lojaId;
     }
@@ -847,6 +853,7 @@ export const alertasEstoque = async (req, res) => {
             id: maquina.id,
             codigo: maquina.codigo,
             nome: maquina.nome,
+            tipo: maquina.tipo,
             loja: maquina.loja?.nome,
           },
           produtos: [],
@@ -947,6 +954,7 @@ export const alertasMaquinaParada = async (req, res) => {
             id: maquina.id,
             codigo: maquina.codigo,
             nome: maquina.nome,
+            tipo: maquina.tipo,
             loja: maquina.loja?.nome,
           },
           loja: maquina.loja
@@ -1213,7 +1221,7 @@ export const gerarRelatorioImpressaoPorLoja = async ({
         model: Maquina,
         as: "maquina",
         where: { lojaId },
-        attributes: ["id", "codigo", "nome"],
+        attributes: ["id", "codigo", "nome", "tipo"],
       },
       {
         model: MovimentacaoProduto,
@@ -2262,6 +2270,7 @@ export const alertasMovimentacaoOut = async (req, res) => {
           tipo: "movimentacao_out",
           maquinaId: maquina.id,
           maquinaNome: maquina.nome,
+          maquinaTipo: maquina.tipo,
           lojaNome: maquina.loja?.nome || maquina.lojaNome || null,
           contador_out: inserido,
           contador_out_anterior: referencia,
@@ -2333,6 +2342,7 @@ export const alertasMovimentacaoIn = async (req, res) => {
           tipo: "movimentacao_in",
           maquinaId: maquina.id,
           maquinaNome: maquina.nome,
+          maquinaTipo: maquina.tipo,
           lojaNome: maquina.loja?.nome || maquina.lojaNome || null,
           contador_in: atual.contadorIn || 0,
           contador_in_anterior: anterior.contadorIn || 0,
@@ -2444,6 +2454,7 @@ export const alertasBomDesempenho = async (req, res) => {
           direcao: estaAbaixoDaMeta ? "abaixo" : "acima",
           maquinaId: maquina.id,
           maquinaNome: maquina.nome,
+          maquinaTipo: maquina.tipo,
           lojaNome: maquina.loja?.nome || maquina.lojaNome || null,
           contador_in: atual.contadorIn || 0,
           contador_in_anterior: anterior.contadorIn || 0,

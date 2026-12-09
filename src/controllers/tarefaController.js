@@ -422,7 +422,7 @@ const tarefaController = {
         precisaMaquinas
           ? Maquina.findAll({
               where: { ativo: true },
-              attributes: ["id", "codigo", "nome", "lojaId", "statusOperacao", "categoriaGeradora", "valorFicha", "valorJogada"],
+              attributes: ["id", "codigo", "nome", "tipo", "lojaId", "statusOperacao", "categoriaGeradora", "valorFicha", "valorJogada"],
               order: [["codigo", "ASC"]],
             })
           : [],

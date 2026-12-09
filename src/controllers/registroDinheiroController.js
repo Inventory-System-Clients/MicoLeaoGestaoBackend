@@ -212,7 +212,7 @@ const calcularQuantidadeFichasSistema = async ({ lojaId, maquinaId = null, inici
 
 const includeRegistro = [
   { model: Loja, as: "loja", attributes: ["id", "nome"] },
-  { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome"] },
+  { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome", "tipo"] },
   { model: Usuario, as: "contadoPor", attributes: ["id", "nome"] },
   { model: Usuario, as: "conferidoPor", attributes: ["id", "nome"] },
   { model: Usuario, as: "alertaBlinkResolvidoPor", attributes: ["id", "nome"] },

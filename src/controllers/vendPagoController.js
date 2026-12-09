@@ -85,7 +85,7 @@ const sugerirMaquina = (nome, maquinas) => {
 const maquinasGeradoras = () =>
   Maquina.findAll({
     where: { ativo: true, geradoraReceita: true },
-    attributes: ["id", "codigo", "nome", "lojaId", "categoriaGeradora"],
+    attributes: ["id", "codigo", "nome", "tipo", "lojaId", "categoriaGeradora"],
     include: [{ model: Loja, as: "loja", attributes: ["id", "nome"] }],
     order: [["codigo", "ASC"]],
   });
@@ -180,6 +180,7 @@ export const painel = async (req, res) => {
         id: m.id,
         codigo: m.codigo,
         nome: m.nome,
+        tipo: m.tipo,
         categoria: m.categoriaGeradora,
         lojaNome: m.loja?.nome || null,
       })),
