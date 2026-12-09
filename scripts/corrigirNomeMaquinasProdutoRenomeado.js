@@ -1,6 +1,7 @@
 // Máquinas que ficaram com o nome antigo de um produto renomeado (antes de
 // 2026-12-09 o "Editar produto" não levava o nome novo para a máquina).
-// Usa o log de atividades (EDITAR_PRODUTO / CRIAR_PRODUTO) para saber os nomes
+// Também acerta máquina que só difere na caixa (produtos passaram para
+// MAIÚSCULO em 2026-11). Usa o log de atividades (EDITAR_PRODUTO / CRIAR_PRODUTO) para saber os nomes
 // que cada produto já teve.
 //
 // Só mostra:   node --env-file=.env.teste scripts/corrigirNomeMaquinasProdutoRenomeado.js
@@ -14,7 +15,14 @@ const chave = (texto) => String(texto || "").trim().toLowerCase();
 
 const produtos = await Produto.findAll({ attributes: ["id", "nome"] });
 const porId = new Map(produtos.map((p) => [p.id, p]));
-const nomesAtuais = new Set(produtos.map((p) => chave(p.nome)));
+const nomesExatos = new Set(produtos.map((p) => String(p.nome || "").trim()));
+// nome sem diferença de maiúsculo/minúsculo -> produtos com esse nome hoje
+const porNomeAtual = new Map();
+for (const p of produtos) {
+  const k = chave(p.nome);
+  if (!porNomeAtual.has(k)) porNomeAtual.set(k, new Set());
+  porNomeAtual.get(k).add(p.id);
+}
 
 // nome antigo -> produtos que já tiveram esse nome
 const nomeAntigo = new Map();
@@ -43,9 +51,10 @@ const maquinas = await Maquina.findAll({
 
 let corrigidas = 0;
 for (const maquina of maquinas) {
+  if (nomesExatos.has(String(maquina.nome).trim())) continue;
   const nome = chave(maquina.nome);
-  if (nomesAtuais.has(nome)) continue;
-  const candidatos = [...(nomeAntigo.get(nome) || [])];
+  // Mesmo nome com outra caixa (produtos foram para MAIÚSCULO) ou nome antigo do log
+  const candidatos = [...(porNomeAtual.get(nome) || nomeAntigo.get(nome) || [])];
   if (candidatos.length !== 1) {
     console.log(`?  ${maquina.codigo}: "${maquina.nome}" sem produto ${candidatos.length ? "(mais de um candidato)" : "(nome antigo não achado no log)"}`);
     continue;
