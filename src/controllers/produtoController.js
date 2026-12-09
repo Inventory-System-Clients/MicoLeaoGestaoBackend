@@ -3,6 +3,7 @@ import { CategoriaProduto, Maquina, Produto, ProdutoCustoHistorico, Subcategoria
 import { sequelize } from "../database/connection.js";
 import { gerarSkuProduto } from "../utils/skuProduto.js";
 import { registrarTrocaCustoProduto } from "../services/custoProdutoService.js";
+import { sincronizarNomeNasMaquinas } from "../services/vinculoMaquinaProduto.js";
 import {
   buscarNomeRepetido,
   chaveNome,
@@ -248,13 +249,16 @@ export const atualizarProduto = async (req, res) => {
       usuarioId: req.usuario?.id,
     });
 
-    // A máquina guarda o produto pelo nome (campo nome), então o nome novo
-    // vai junto para as máquinas com esse produto (trocadora fica "Ficha")
+    // Nome novo vai para as máquinas com esse produto: as ligadas pelo
+    // cadastro e, por garantia, as antigas ainda só com o nome igual
     if (String(nomeAnterior || "").trim() && produto.nome !== nomeAnterior) {
+      await sincronizarNomeNasMaquinas(produto);
       await Maquina.update(
-        { nome: produto.nome },
+        { nome: produto.nome, produtoId: produto.id },
         {
           where: {
+            produtoId: null,
+            entregaPremio: true,
             [Op.and]: [
               sequelize.where(
                 sequelize.fn("lower", sequelize.fn("trim", sequelize.col("nome"))),

@@ -17,10 +17,10 @@ export const produtoSugeridoPorMaquina = async (req, res) => {
 
     // 0. Produto cadastrado na máquina (campo `nome`, atualizado a cada
     // abastecimento)
-    if (maquina.nome) {
-      const produtoDaMaquina = await Produto.findOne({
-        where: { nome: { [Op.iLike]: maquina.nome.trim() } },
-      });
+    if (maquina.produtoId || maquina.nome) {
+      const produtoDaMaquina = maquina.produtoId
+        ? await Produto.findByPk(maquina.produtoId)
+        : await Produto.findOne({ where: { nome: { [Op.iLike]: maquina.nome.trim() } } });
       if (produtoDaMaquina) {
         return res.json({ produtoSugerido: produtoDaMaquina });
       }

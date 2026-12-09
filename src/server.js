@@ -155,6 +155,27 @@ const startServer = async () => {
         await sequelize.getQueryInterface().addColumn("maquinas", "blynk_device_id", { type: DataTypes.STRING(30), allowNull: true });
         console.log("✅ Coluna blynk_device_id adicionada em maquinas!");
       }
+      // Máquina ligada ao produto pelo cadastro (antes só pelo nome)
+      if (!colunas.produto_id) {
+        await sequelize.getQueryInterface().addColumn("maquinas", "produto_id", {
+          type: DataTypes.UUID,
+          allowNull: true,
+          references: { model: "produtos", key: "id" },
+          onDelete: "SET NULL",
+        });
+        console.log("✅ Coluna produto_id adicionada em maquinas!");
+      }
+    }
+    // Liga as máquinas que ainda não têm produto_id e acerta o nome das
+    // ligadas (idempotente: só mexe no que está diferente)
+    try {
+      const { vincularMaquinasAosProdutos } = await import("./services/vinculoMaquinaProduto.js");
+      const vinculo = await vincularMaquinasAosProdutos();
+      console.log(
+        `🔗 Máquina x produto: ${vinculo.ligadas.length} ligada(s), ${vinculo.nomeAcertado.length} nome(s) acertado(s), ${vinculo.semProduto.length} sem produto achado`,
+      );
+    } catch (erro) {
+      console.error("Erro ao ligar máquinas aos produtos:", erro.message);
     }
     // Extintor e contrato vencendo viram tarefa (Análise > Tarefas)
     agendarTarefasAutomaticas();

@@ -163,6 +163,15 @@ const Maquina = sequelize.define(
       comment:
         "Quando geradoraReceita=true: TROCADORA (só troca dinheiro por ficha) ou MAQUINA (jogo com prêmio)",
     },
+    // Produto da máquina pelo cadastro (o campo nome guarda o nome dele, só
+    // para exibir). Máquina com vários produtos: é o primeiro da lista.
+    produtoId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: "produto_id",
+      references: { model: "produtos", key: "id" },
+      onDelete: "SET NULL",
+    },
     produtosDaMaquina: {
       type: DataTypes.JSON,
       allowNull: false,

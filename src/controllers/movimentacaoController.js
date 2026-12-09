@@ -275,10 +275,13 @@ export const registrarMovimentacao = async (req, res) => {
       const temVariosProdutos = (maquina.produtosDaMaquina || []).length > 0;
       if (abastecida && !temVariosProdutos) {
         const produtoAbastecido = await Produto.findByPk(abastecida.produtoId, {
-          attributes: ["nome"],
+          attributes: ["id", "nome"],
         });
-        if (produtoAbastecido && produtoAbastecido.nome !== maquina.nome) {
-          await maquina.update({ nome: produtoAbastecido.nome });
+        if (
+          produtoAbastecido &&
+          (produtoAbastecido.id !== maquina.produtoId || produtoAbastecido.nome !== maquina.nome)
+        ) {
+          await maquina.update({ nome: produtoAbastecido.nome, produtoId: produtoAbastecido.id });
         }
       }
 
@@ -996,8 +999,11 @@ export const deletarMovimentacao = async (req, res) => {
     const temVariosProdutos = (maquina?.produtosDaMaquina || []).length > 0;
     const desta = maisAbastecido(produtos);
     if (maquina && desta && !temVariosProdutos) {
-      const produtoDesta = await Produto.findByPk(desta.produtoId, { attributes: ["nome"], transaction });
-      if (produtoDesta && produtoDesta.nome === maquina.nome) {
+      const produtoDesta = await Produto.findByPk(desta.produtoId, { attributes: ["id", "nome"], transaction });
+      const eraODesta = maquina.produtoId
+        ? produtoDesta?.id === maquina.produtoId
+        : produtoDesta?.nome === maquina.nome;
+      if (produtoDesta && eraODesta) {
         const anteriores = await Movimentacao.findAll({
           where: { maquinaId: maquina.id, id: { [Op.ne]: movimentacao.id } },
           include: [{ model: MovimentacaoProduto, as: "detalhesProdutos" }],
@@ -1008,9 +1014,9 @@ export const deletarMovimentacao = async (req, res) => {
         for (const anterior of anteriores) {
           const top = maisAbastecido(anterior.detalhesProdutos || []);
           if (!top) continue;
-          const produtoAntes = await Produto.findByPk(top.produtoId, { attributes: ["nome"], transaction });
-          if (produtoAntes?.nome && produtoAntes.nome !== maquina.nome) {
-            await maquina.update({ nome: produtoAntes.nome }, { transaction });
+          const produtoAntes = await Produto.findByPk(top.produtoId, { attributes: ["id", "nome"], transaction });
+          if (produtoAntes?.nome && produtoAntes.id !== produtoDesta.id) {
+            await maquina.update({ nome: produtoAntes.nome, produtoId: produtoAntes.id }, { transaction });
           }
           break;
         }

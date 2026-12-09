@@ -118,6 +118,7 @@ const visitaController = {
           "lojaId",
           "entregaPremio",
           "produtosDaMaquina",
+          "produtoId",
         ],
       });
       if (!maquina) return res.status(404).json({ error: "Máquina não encontrada" });
@@ -136,9 +137,11 @@ const visitaController = {
           attributes: ["produtoId", "quantidade"],
           include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo"] }],
         }),
-        maquina.nome
-          ? Produto.findOne({ where: { nome: { [Op.iLike]: maquina.nome.trim() } }, attributes: ["id"] })
-          : null,
+        maquina.produtoId
+          ? { id: maquina.produtoId }
+          : maquina.nome
+            ? Produto.findOne({ where: { nome: { [Op.iLike]: maquina.nome.trim() } }, attributes: ["id"] })
+            : null,
       ]);
       const produtoSugeridoId =
         produtoDaMaquina?.id || ultima?.detalhesProdutos?.[0]?.produtoId || null;

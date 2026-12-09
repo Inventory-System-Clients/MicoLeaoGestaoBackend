@@ -28,12 +28,28 @@ const normalizarProdutosDaMaquina = (lista) => {
   return resultado;
 };
 
-// O "Produto" da máquina (campo nome) vira o primeiro da lista, pra quem só
-// olha o nome (cards, relatórios) continuar mostrando algo
-const nomeDoPrimeiroProduto = async (produtosDaMaquina) => {
-  if (!produtosDaMaquina.length) return null;
-  const produto = await Produto.findByPk(produtosDaMaquina[0].produtoId, { attributes: ["nome"] });
-  return produto?.nome || null;
+// Produto da máquina pelo cadastro (produtoId) + o nome dele no campo nome
+// (que cards e relatórios mostram). Vários produtos: o primeiro da lista.
+// Sem produtoId (cliente antigo): acha pelo nome, se só um produto bate.
+const resolverProdutoDaMaquina = async ({ listaProdutos, produtoId, nome, comPremio }) => {
+  if (!comPremio) return { produtoId: null, nome };
+  let produto = null;
+  if (listaProdutos.length) {
+    produto = await Produto.findByPk(listaProdutos[0].produtoId, { attributes: ["id", "nome"] });
+  } else if (produtoId) {
+    produto = await Produto.findByPk(produtoId, { attributes: ["id", "nome"] });
+  } else if (nome && String(nome).trim()) {
+    const iguais = await Produto.findAll({
+      where: sequelize.where(
+        sequelize.fn("lower", sequelize.fn("trim", sequelize.col("nome"))),
+        String(nome).trim().toLowerCase(),
+      ),
+      attributes: ["id", "nome"],
+      limit: 2,
+    });
+    if (iguais.length === 1) produto = iguais[0];
+  }
+  return produto ? { produtoId: produto.id, nome: produto.nome } : { produtoId: null, nome };
 };
 
 // Máquina avulsa (Loja tipo AVULSA) é ponto de uma máquina só
@@ -204,6 +220,7 @@ export const criarMaquina = async (req, res) => {
       telemetria,
       entregaPremio,
       produtosDaMaquina,
+      produtoId,
     } = req.body;
 
     if (!codigo) {
@@ -257,13 +274,18 @@ export const criarMaquina = async (req, res) => {
     const valorJogadaFinal =
       camposGeradora.categoriaGeradora === "MAQUINA" ? valorJogada || null : null;
 
-    const listaProdutos =
-      entregaPremio === false || camposGeradora.categoriaGeradora === "TROCADORA"
-        ? []
-        : normalizarProdutosDaMaquina(produtosDaMaquina);
+    const comPremio = entregaPremio !== false && camposGeradora.categoriaGeradora !== "TROCADORA";
+    const listaProdutos = comPremio ? normalizarProdutosDaMaquina(produtosDaMaquina) : [];
+    const produtoDaMaquina = await resolverProdutoDaMaquina({
+      listaProdutos,
+      produtoId,
+      nome: camposGeradora.nome,
+      comPremio,
+    });
     const maquina = await Maquina.create({
       codigo,
-      nome: (await nomeDoPrimeiroProduto(listaProdutos)) || camposGeradora.nome,
+      nome: produtoDaMaquina.nome,
+      produtoId: produtoDaMaquina.produtoId,
       produtosDaMaquina: listaProdutos,
       tipo,
       lojaId: lojaNormalizada,
@@ -345,6 +367,7 @@ export const atualizarMaquina = async (req, res) => {
       telemetria,
       entregaPremio,
       produtosDaMaquina,
+      produtoId,
     } = req.body;
 
     // Verificar se novo código já existe em outra máquina
@@ -410,15 +433,25 @@ export const atualizarMaquina = async (req, res) => {
 
     const entregaPremioFinal =
       entregaPremio !== undefined ? Boolean(entregaPremio) : maquina.entregaPremio;
-    const listaProdutos =
-      entregaPremioFinal === false || camposGeradora.categoriaGeradora === "TROCADORA"
-        ? []
-        : produtosDaMaquina !== undefined
-          ? normalizarProdutosDaMaquina(produtosDaMaquina)
-          : maquina.produtosDaMaquina || [];
+    const comPremio =
+      entregaPremioFinal !== false && camposGeradora.categoriaGeradora !== "TROCADORA";
+    const listaProdutos = !comPremio
+      ? []
+      : produtosDaMaquina !== undefined
+        ? normalizarProdutosDaMaquina(produtosDaMaquina)
+        : maquina.produtosDaMaquina || [];
+    // Sem produtoId no corpo e sem trocar o nome: fica o produto que já tinha
+    const nomeMudou = nome !== undefined && String(nome).trim() !== String(maquina.nome || "").trim();
+    const produtoDaMaquina = await resolverProdutoDaMaquina({
+      listaProdutos,
+      produtoId: produtoId !== undefined ? produtoId : nomeMudou ? null : maquina.produtoId,
+      nome: camposGeradora.nome,
+      comPremio,
+    });
     await maquina.update({
       codigo: codigo ?? maquina.codigo,
-      nome: (await nomeDoPrimeiroProduto(listaProdutos)) || camposGeradora.nome,
+      nome: produtoDaMaquina.nome,
+      produtoId: produtoDaMaquina.produtoId,
       produtosDaMaquina: listaProdutos,
       tipo: tipo ?? maquina.tipo,
       lojaId: lojaNormalizada,

@@ -109,6 +109,7 @@ Usuario.hasMany(MovimentacaoEstoqueLoja, {
 // Loja -> MÃ¡quinas
 Loja.hasMany(Maquina, { foreignKey: "lojaId", as: "maquinas" });
 Maquina.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
+Maquina.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
 
 // Shopping -> lojas e máquinas avulsas (Loja com tipo AVULSA)
 Shopping.hasMany(Loja, { foreignKey: "shoppingId", as: "lojas" });
