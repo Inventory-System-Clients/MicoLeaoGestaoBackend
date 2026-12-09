@@ -1,4 +1,5 @@
 import { Op } from "sequelize";
+import { lojaDoEstoque } from "../utils/estoqueCompartilhado.js";
 import MovimentacaoEstoqueLoja from "../models/MovimentacaoEstoqueLoja.js";
 import MovimentacaoEstoqueLojaProduto from "../models/MovimentacaoEstoqueLojaProduto.js";
 import { EstoqueLoja, Loja, Usuario, Produto } from "../models/index.js";
@@ -183,7 +184,8 @@ export const transferirDaGaragem = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
-    const { lojaDestinoId, produtos, observacao, dataMovimentacao } = req.body;
+    // lojaOrigemId opcional: sem ele, sai do Depósito Principal
+    const { lojaOrigemId, lojaDestinoId, produtos, observacao, dataMovimentacao } = req.body;
     const usuarioId = req.usuario?.id;
     const itens = Array.isArray(produtos)
       ? produtos
@@ -206,18 +208,28 @@ export const transferirDaGaragem = async (req, res) => {
       });
     }
 
-    const estoqueCentral = await obterOuCriarEstoqueCentral(transaction);
-    if (String(estoqueCentral.id) === String(lojaDestinoId)) {
+    // Loja que usa o estoque de outra (estoque emprestado) movimenta o
+    // estoque da dona. Os nomes "Depósito Principal" abaixo são da origem.
+    const estoqueCentral = lojaOrigemId
+      ? await Loja.findByPk(await lojaDoEstoque(lojaOrigemId, { transaction }), { transaction })
+      : await obterOuCriarEstoqueCentral(transaction);
+    if (!estoqueCentral) {
       await transaction.rollback();
-      return res.status(400).json({
-        error: "A loja de destino deve ser diferente do Depósito Principal.",
-      });
+      return res.status(404).json({ error: "Loja de origem não encontrada." });
     }
 
-    const lojaDestino = await Loja.findByPk(lojaDestinoId, { transaction });
+    const lojaDestino = await Loja.findByPk(await lojaDoEstoque(lojaDestinoId, { transaction }), {
+      transaction,
+    });
     if (!lojaDestino || !lojaDestino.ativo) {
       await transaction.rollback();
       return res.status(404).json({ error: "Loja de destino não encontrada." });
+    }
+    if (String(estoqueCentral.id) === String(lojaDestino.id)) {
+      await transaction.rollback();
+      return res.status(400).json({
+        error: "Origem e destino usam o mesmo estoque. Escolha outra loja de destino.",
+      });
     }
 
     const quantidadesPorProduto = new Map();
@@ -244,7 +256,7 @@ export const transferirDaGaragem = async (req, res) => {
         const produto = await Produto.findByPk(item.produtoId, { transaction });
         await transaction.rollback();
         return res.status(400).json({
-          error: `Estoque insuficiente no Depósito Principal para ${
+          error: `Estoque insuficiente em ${estoqueCentral.nome} para ${
             produto?.nome || "o produto"
           }. Disponível: ${disponivel}, solicitado: ${item.quantidade}.`,
         });
@@ -259,7 +271,7 @@ export const transferirDaGaragem = async (req, res) => {
       {
         lojaId: estoqueCentral.id,
         usuarioId,
-        observacao: `${observacaoTransferencia} - saída do Depósito Principal`,
+        observacao: `${observacaoTransferencia} - saída de ${estoqueCentral.nome}`,
         dataMovimentacao: data,
       },
       { transaction },
@@ -318,7 +330,7 @@ export const transferirDaGaragem = async (req, res) => {
 
     await transaction.commit();
     return res.status(201).json({
-      message: `Produtos transferidos para ${lojaDestino.nome}.`,
+      message: `Produtos transferidos de ${estoqueCentral.nome} para ${lojaDestino.nome}.`,
       origem: { id: estoqueCentral.id, nome: estoqueCentral.nome },
       destino: { id: lojaDestino.id, nome: lojaDestino.nome },
       produtos: itensAgrupados,
