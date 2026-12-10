@@ -16,6 +16,7 @@ import {
   alertasBomDesempenho,
   relatorioTransferenciasMaquinas,
 } from "../controllers/relatorioController.js";
+import { faturamentoMaquinasMes } from "../controllers/faturamentoMaquinasController.js";
 import { alertasAbastecimentoIncompleto } from "../controllers/movimentacaoController.js";
 import { autenticar, autorizarRole } from "../middlewares/auth.js";
 
@@ -104,6 +105,13 @@ router.get(
   autenticar,
   autorizarRole("ADMIN"),
   relatorioTodasLojas,
+);
+// Card "Faturamento Mensal": Blynk + Vending Pago do mês até hoje
+router.get(
+  "/faturamento-maquinas",
+  autenticar,
+  autorizarRole("ADMIN"),
+  faturamentoMaquinasMes,
 );
 router.get(
   "/dashboard",

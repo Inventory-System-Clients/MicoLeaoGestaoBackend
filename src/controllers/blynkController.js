@@ -16,6 +16,7 @@ import {
   PINOS,
   reiniciarTrocadora,
   resumoAtualBlynk,
+  resumoMesBlynk,
   statusTrocadora,
   ultimasVendas,
 } from "../services/blynk.js";
@@ -580,5 +581,75 @@ export const faturamentoTrocadoraNoPeriodo = async (maquinaId, inicio, fim) => {
     cartaoPix: Number(periodo.cartaoPix.toFixed(2)),
     total: Number(periodo.total.toFixed(2)),
     diasSemLeitura: periodo.diasSemLeitura,
+  };
+};
+
+// Dashboard (card Faturamento Mensal): soma das trocadoras do Blynk no mês
+// atual até hoje e no mesmo trecho do mês passado (dia 1 até o mesmo dia).
+// O mês atual vem do acumulado da placa (exato). O trecho do mês passado vem
+// dos dias gravados; trocadora sem esses dias usa o mês fechado da placa
+// proporcional aos dias (estimado = true).
+export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId } = {}) => {
+  const vazio = { configurado: false, atual: 0, anterior: 0, anteriorEstimado: false, trocadoras: 0, falhas: 0 };
+  if (!blynkConfigurado()) return vazio;
+  const hoje = dataSP();
+  const [ano, mes, dia] = hoje.split("-").map(Number);
+  const anoAnt = mes === 1 ? ano - 1 : ano;
+  const mesAnt = mes === 1 ? 12 : mes - 1;
+  const diasMesAnt = ultimoDiaDoMes(anoAnt, mesAnt);
+  const diaAnt = Math.min(dia, diasMesAnt);
+  const inicioAtual = `${ano}-${p2(mes)}-01`;
+  const inicioAnt = `${anoAnt}-${p2(mesAnt)}-01`;
+  const fimAnt = `${anoAnt}-${p2(mesAnt)}-${p2(diaAnt)}`;
+
+  const { maquinas, porMaquina } = await carregarLigacoes();
+  const filtradas = maquinas.filter((m) => !shoppingId || m.loja.shoppingId === shoppingId);
+  const itens = itensLigados(filtradas, porMaquina).filter((i) => i.dispositivo);
+  await preencherHistoricoSimulado(itens, inicioAnt, hoje);
+  const lidas = await lerTrocadoras(itens);
+
+  const devices = itens.map((i) => String(i.dispositivo.id));
+  const leituras = devices.length
+    ? await BlynkLeituraDiaria.findAll({
+        where: { deviceId: { [Op.in]: devices }, data: { [Op.between]: [inicioAnt, fimAnt] } },
+        raw: true,
+      })
+    : [];
+
+  let atual = 0;
+  let anterior = 0;
+  let anteriorEstimado = false;
+  let falhas = 0;
+  for (const l of lidas) {
+    if (!l.pinos) {
+      falhas += 1;
+      continue;
+    }
+    const agora = resumoAtualBlynk(l.pinos);
+    atual += calcularPeriodo({ pinos: l.pinos, leituras: [], inicio: inicioAtual, fim: hoje, hoje, precoFicha: agora.precoFicha }).total;
+
+    const doDevice = leituras.filter((x) => x.deviceId === String(l.trocadora.id));
+    if (doDevice.length >= diaAnt) {
+      anterior += doDevice.reduce((s, x) => s + n(x.total), 0);
+    } else {
+      // sem os dias do mês passado: mês fechado da placa, proporcional
+      let fechado = 0;
+      try {
+        fechado = n(resumoMesBlynk(l.pinos, { ano: anoAnt, mes: mesAnt }).total);
+      } catch {
+        fechado = 0;
+      }
+      anterior += (fechado * diaAnt) / diasMesAnt;
+      anteriorEstimado = true;
+    }
+  }
+
+  return {
+    configurado: true,
+    atual: Number(atual.toFixed(2)),
+    anterior: Number(anterior.toFixed(2)),
+    anteriorEstimado,
+    trocadoras: lidas.length,
+    falhas,
   };
 };

@@ -45,5 +45,6 @@ export {
   mesesDoAnoBlynk,
   pacotesTrocadora,
   resumoAtualBlynk,
+  resumoMesBlynk,
   statusTrocadora,
 } from "./blynkService.js";
