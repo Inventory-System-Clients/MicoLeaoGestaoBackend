@@ -21,6 +21,7 @@ import {
   ultimasVendas,
 } from "../services/blynk.js";
 import { faturamentoDiaSimulado } from "../services/blynkSimulador.js";
+import { guardarVendas } from "../services/vendasMaquinas.js";
 
 // Tela Blynk: trocadoras de ficha (faturamento, vendas, fichas e reinício
 // remoto). Integração trazida do sistema Agarra Mais. Cada trocadora do
@@ -255,7 +256,21 @@ export const registrarLeiturasBlynk = async () => {
   const lidas = await lerTrocadoras(itensLigados(maquinas, porMaquina).filter((i) => i.dispositivo));
   const falhas = lidas.filter((l) => l.erro).length;
   if (falhas) console.warn(`[Blynk] leitura automática: ${falhas} de ${lidas.length} trocadoras falharam`);
+  // Uma vez por hora: guarda as últimas vendas (com horário) de cada trocadora
+  if (Date.now() - ultimaColetaVendas >= 55 * 60 * 1000) {
+    ultimaColetaVendas = Date.now();
+    for (const l of lidas) {
+      if (!l.pinos || !l.trocadora || (l.trocadora.status && l.trocadora.status !== "ONLINE")) continue;
+      try {
+        const vendas = await ultimasVendas(l.trocadora.id);
+        await guardarVendas("BLYNK", l.id, vendas.map((v) => ({ quando: v.quando, valor: v.valor, ref: v.final })));
+      } catch (e) {
+        console.warn(`[Blynk] últimas vendas de ${l.maquina?.codigo}:`, e.message);
+      }
+    }
+  }
 };
+let ultimaColetaVendas = 0;
 
 // Reinícios em andamento/terminados por máquina (memória do servidor): a
 // tela acompanha o display da trocadora ao vivo
@@ -384,6 +399,9 @@ const blynkController = {
       const pinos = await lerPinos(dispositivo.id);
       const offline = Boolean(dispositivo.status && dispositivo.status !== "ONLINE");
       const vendas = offline ? [] : await ultimasVendas(dispositivo.id);
+      guardarVendas("BLYNK", maquina.id, vendas.map((v) => ({ quando: v.quando, valor: v.valor, ref: v.final }))).catch((e) =>
+        console.error("[Blynk] guardar vendas:", e.message),
+      );
       return res.json({
         maquina: resumoMaquina(maquina),
         loja: resumoLoja(maquina.loja),
@@ -585,11 +603,12 @@ export const faturamentoTrocadoraNoPeriodo = async (maquinaId, inicio, fim) => {
 };
 
 // Dashboard (card Faturamento Mensal): soma das trocadoras do Blynk no mês
-// atual até hoje e no mesmo trecho do mês passado (dia 1 até o mesmo dia).
-// O mês atual vem do acumulado da placa (exato). O trecho do mês passado vem
-// dos dias gravados; trocadora sem esses dias usa o mês fechado da placa
-// proporcional aos dias (estimado = true).
-export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId } = {}) => {
+// atual até agora e no mesmo trecho do mês passado: dias 1 até ontem inteiros
+// + o mesmo dia até a mesma hora (fracaoHoje = quanto do dia costuma ter
+// entrado até agora, pelas últimas vendas). O mês atual vem do acumulado da
+// placa (exato). Trocadora sem os dias do mês passado gravados usa o mês
+// fechado da placa proporcional (estimado = true).
+export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId, fracaoHoje = 1 } = {}) => {
   const vazio = { configurado: false, atual: 0, anterior: 0, anteriorEstimado: false, trocadoras: 0, falhas: 0 };
   if (!blynkConfigurado()) return vazio;
   const hoje = dataSP();
@@ -598,9 +617,12 @@ export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId } = {}) => {
   const mesAnt = mes === 1 ? 12 : mes - 1;
   const diasMesAnt = ultimoDiaDoMes(anoAnt, mesAnt);
   const diaAnt = Math.min(dia, diasMesAnt);
+  // mês passado mais curto (ex.: 31/03 x fevereiro): o último dia entra inteiro
+  const fracaoUltimo = dia > diasMesAnt ? 1 : fracaoHoje;
   const inicioAtual = `${ano}-${p2(mes)}-01`;
   const inicioAnt = `${anoAnt}-${p2(mesAnt)}-01`;
   const fimAnt = `${anoAnt}-${p2(mesAnt)}-${p2(diaAnt)}`;
+  const ultimoAnt = fimAnt;
 
   const { maquinas, porMaquina } = await carregarLigacoes();
   const filtradas = maquinas.filter((m) => !shoppingId || m.loja.shoppingId === shoppingId);
@@ -630,7 +652,7 @@ export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId } = {}) => {
 
     const doDevice = leituras.filter((x) => x.deviceId === String(l.trocadora.id));
     if (doDevice.length >= diaAnt) {
-      anterior += doDevice.reduce((s, x) => s + n(x.total), 0);
+      for (const x of doDevice) anterior += x.data === ultimoAnt ? n(x.total) * fracaoUltimo : n(x.total);
     } else {
       // sem os dias do mês passado: mês fechado da placa, proporcional
       let fechado = 0;
@@ -639,7 +661,7 @@ export const faturamentoTrocadorasMesAteHoje = async ({ shoppingId } = {}) => {
       } catch {
         fechado = 0;
       }
-      anterior += (fechado * diaAnt) / diasMesAnt;
+      anterior += (fechado * (diaAnt - 1 + fracaoUltimo)) / diasMesAnt;
       anteriorEstimado = true;
     }
   }

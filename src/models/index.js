@@ -83,6 +83,7 @@ import Shopping from "./Shopping.js";
 import Documento from "./Documento.js";
 import RoteiroUsuario from "./RoteiroUsuario.js";
 import BlynkLeituraDiaria from "./BlynkLeituraDiaria.js";
+import VendaMaquina from "./VendaMaquina.js";
 import VendPagoTerminal from "./VendPagoTerminal.js";
 import VendPagoFaturamentoDia from "./VendPagoFaturamentoDia.js";
 // MovimentaÃ§Ã£o de VeÃ­culo -> VeÃ­culo e UsuÃ¡rio
@@ -835,6 +836,7 @@ ProjetoLojaMaquinaHistorico.belongsTo(Usuario, {
 
 export {
   BlynkLeituraDiaria,
+  VendaMaquina,
   VendPagoTerminal,
   VendPagoFaturamentoDia,
   Shopping,

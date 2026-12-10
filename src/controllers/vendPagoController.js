@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
+import { guardarVendas } from "../services/vendasMaquinas.js";
 import { Loja, LogAtividade, Maquina, Usuario, VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
 
 // Tela Vending Pago (terminais do VendTEF). O sistema NÃO entra no portal da
@@ -345,6 +346,21 @@ export const importar = async (req, res) => {
         { transaction },
       );
     });
+
+    // Vendas com horário (hora do dia em que o dinheiro entra; card do Dashboard)
+    try {
+      const terminais = await VendPagoTerminal.findAll({ attributes: ["tid", "maquinaId", "ultimasTransacoes"], raw: true });
+      for (const t of terminais) {
+        const vendas = (Array.isArray(t.ultimasTransacoes) ? t.ultimasTransacoes : []).map((v) => ({
+          quando: v.data,
+          valor: Number(v.valor || 0) / 100,
+          ref: v.produto || "",
+        }));
+        await guardarVendas("VENDPAGO", t.maquinaId, vendas, `tid${t.tid}`);
+      }
+    } catch (e) {
+      console.error("[VendPago] guardar vendas com horário:", e.message);
+    }
 
     res.json({
       ...resultado,
