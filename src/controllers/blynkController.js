@@ -90,11 +90,17 @@ export const trocadorasParaAlerta = async () => {
   if (!blynkConfigurado()) return null;
   const { maquinas, dispositivos, porMaquina } = await carregarLigacoes();
   const lojaDe = new Map();
+  const maquinaDe = new Map();
   for (const m of maquinas) {
     const d = porMaquina.get(m.id)?.dispositivo;
-    if (d) lojaDe.set(String(d.id), `${m.loja.nome} · ${m.codigo}`);
+    if (d) {
+      lojaDe.set(String(d.id), `${m.loja.nome} · ${m.codigo}`);
+      maquinaDe.set(String(d.id), m);
+    }
   }
   return dispositivos.map((d) => ({
+    maquinaId: maquinaDe.get(String(d.id))?.id || null,
+    lojaId: maquinaDe.get(String(d.id))?.lojaId || null,
     chave: `blynk:${d.id}`,
     nome: lojaDe.has(String(d.id)) ? `Trocadora ${d.nome} (${lojaDe.get(String(d.id))})` : `Trocadora ${d.nome}`,
     online: !d.status || d.status === "ONLINE",

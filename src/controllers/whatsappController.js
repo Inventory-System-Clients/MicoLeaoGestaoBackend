@@ -5,6 +5,7 @@ import {
   conexaoWhatsapp,
   enviarTesteWhatsapp,
   ErroWhatsapp,
+  alertasOfflineSistema,
   salvarConfigWhatsapp,
   situacaoAlertas,
   verificarOffline,
@@ -30,3 +31,6 @@ export const postVerificar = responder(async () => {
   await verificarOffline();
   return situacaoAlertas();
 }, "verificar agora");
+
+// GET /api/relatorios/alertas-offline — sino de Alertas ("Máquina offline")
+export const alertasOffline = responder(async () => ({ alertas: await alertasOfflineSistema() }), "carregar as máquinas offline");

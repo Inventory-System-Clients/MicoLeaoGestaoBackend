@@ -697,13 +697,19 @@ const startServer = async () => {
         20 * 60 * 1000,
       ).unref();
       setTimeout(() => registrarLeiturasBlynk().catch((e) => console.error("[Blynk] leitura automática:", e.message)), 60000).unref();
-      // WhatsApp de alertas (Desenvolvimento → WhatsApp): a cada 2 min olha
-      // trocadoras e Vending Pago; só faz algo se estiver ligado na tela.
+      // Máquina offline: a cada 2 min olha trocadoras e Vending Pago. Vira
+      // alerta no sino de Alertas e, se ligado (Desenvolvimento → WhatsApp),
+      // mensagem no WhatsApp. Colunas novas de 10/12/2026 em alertas_offline:
+      const colunasOffline = await queryInterface.describeTable("alertas_offline").catch(() => null);
+      if (colunasOffline && !colunasOffline.maquina_id) {
+        const { DataTypes } = await import("sequelize");
+        await queryInterface.addColumn("alertas_offline", "maquina_id", { type: DataTypes.UUID, allowNull: true });
+        await queryInterface.addColumn("alertas_offline", "loja_id", { type: DataTypes.UUID, allowNull: true });
+      }
       const { verificarOffline } = await import("./services/whatsappAlertas.js");
-      setInterval(
-        () => verificarOffline().catch((e) => console.error("[whatsapp] vigia offline:", e.message)),
-        2 * 60 * 1000,
-      ).unref();
+      const vigiaOffline = () => verificarOffline().catch((e) => console.error("[alerta offline] vigia:", e.message));
+      setInterval(vigiaOffline, 2 * 60 * 1000).unref();
+      setTimeout(vigiaOffline, 45 * 1000).unref();
       // Configurações (Desenvolvimento → Configurações): mesmo esquema
       const { recarregarConfiguracoes } = await import("./services/configuracoes.js");
       await recarregarConfiguracoes();

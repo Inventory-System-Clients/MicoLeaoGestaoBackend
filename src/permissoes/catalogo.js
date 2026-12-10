@@ -421,6 +421,7 @@ export const CATALOGO = [
           "GET /api/relatorios/alertas-movimentacao-inconsistente",
           "GET /api/relatorios/alertas-estoque",
           "GET /api/relatorios/alertas-maquina-parada",
+          "GET /api/relatorios/alertas-offline",
           "GET /api/relatorios/alertas-extintor",
           "GET /api/relatorios/alertas-contrato",
           "GET /api/relatorios/alertas-abastecimento-incompleto",

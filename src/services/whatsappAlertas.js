@@ -255,9 +255,9 @@ const terminaisParaAlerta = async () => {
       {
         model: Maquina,
         as: "maquina",
-        attributes: ["codigo"],
+        attributes: ["id", "codigo", "lojaId"],
         required: false,
-        include: [{ model: Loja, as: "loja", attributes: ["nome"], required: false }],
+        include: [{ model: Loja, as: "loja", attributes: ["id", "nome"], required: false }],
       },
     ],
   });
@@ -267,6 +267,8 @@ const terminaisParaAlerta = async () => {
       chave: `vendpago:${t.tid}`,
       nome: `Vending Pago ${t.nome}${onde}`,
       online: t.conexao !== "offline",
+      maquinaId: t.maquina?.id || null,
+      lojaId: t.maquina?.lojaId || null,
     };
   });
 };
@@ -284,7 +286,10 @@ const atualizarOrigem = async (origem, itens, toleranciaMs) => {
     vistos.add(item.chave);
     const antes = porChave.get(item.chave);
     if (!item.online) {
-      const linha = antes || (await AlertaOffline.create({ chave: item.chave, origem, nome: item.nome.slice(0, 200), offlineDesde: new Date() }));
+      const dados = { nome: item.nome.slice(0, 200), maquinaId: item.maquinaId || null, lojaId: item.lojaId || null };
+      let linha = antes;
+      if (!linha) linha = await AlertaOffline.create({ chave: item.chave, origem, offlineDesde: new Date(), ...dados });
+      else if (linha.nome !== dados.nome || linha.maquinaId !== dados.maquinaId || linha.lojaId !== dados.lojaId) await linha.update(dados);
       if (!linha.avisadoEm && Date.now() - new Date(linha.offlineDesde).getTime() >= toleranciaMs) avisar.push(linha);
     } else if (antes) {
       if (antes.avisadoEm) voltaram.push(antes);
@@ -299,36 +304,42 @@ const atualizarOrigem = async (origem, itens, toleranciaMs) => {
 let verificando = false;
 let ultimaVerificacao = null;
 
+// Acompanha SEMPRE (vira alerta no sistema, sino de Alertas) e, se o
+// WhatsApp estiver ligado, manda a mensagem.
 export const verificarOffline = async () => {
   if (verificando) return null;
   verificando = true;
   try {
     const config = await lerConfigWhatsapp();
-    if (!config?.ativo || !configCompleta(config) || !(config.numeros || []).length) return null;
-    const toleranciaMs = (config.minutosTolerancia ?? 10) * 60 * 1000;
+    const toleranciaMs = toleranciaDe(config);
     const avisar = [];
     const voltaram = [];
-    const juntar = (r) => {
-      avisar.push(...r.avisar);
-      voltaram.push(...r.voltaram);
-    };
 
-    if (config.alertarTrocadoras) {
-      try {
-        const { trocadorasParaAlerta } = await import("../controllers/blynkController.js");
-        const itens = await trocadorasParaAlerta();
-        if (itens) juntar(await atualizarOrigem("BLYNK", itens, toleranciaMs));
-      } catch (e) {
-        // Blynk fora do ar: não mexe no que já se sabia das trocadoras
-        console.warn("[whatsapp] alerta Blynk:", e.message);
+    try {
+      const { trocadorasParaAlerta } = await import("../controllers/blynkController.js");
+      const itens = await trocadorasParaAlerta();
+      if (itens) {
+        const r = await atualizarOrigem("BLYNK", itens, toleranciaMs);
+        if (config?.alertarTrocadoras !== false) {
+          avisar.push(...r.avisar);
+          voltaram.push(...r.voltaram);
+        }
       }
+    } catch (e) {
+      // Blynk fora do ar: não mexe no que já se sabia das trocadoras
+      console.warn("[alerta offline] Blynk:", e.message);
     }
-    if (config.alertarVendPago) {
-      // Os dados do Vending Pago chegam pelo atalho (importação); vale a
-      // última importação. Sem tolerância: o VendTEF já espera antes de
-      // marcar offline e a leitura não muda sozinha.
-      juntar(await atualizarOrigem("VENDPAGO", await terminaisParaAlerta(), 0));
+    // Os dados do Vending Pago chegam pelo atalho (importação); vale a
+    // última importação. Sem tolerância: o VendTEF já espera antes de
+    // marcar offline e a leitura não muda sozinha.
+    const rv = await atualizarOrigem("VENDPAGO", await terminaisParaAlerta(), 0);
+    if (config?.alertarVendPago !== false) {
+      avisar.push(...rv.avisar);
+      voltaram.push(...rv.voltaram);
     }
+
+    ultimaVerificacao = { em: new Date(), avisados: 0, erro: null };
+    if (!config?.ativo || !configCompleta(config) || !(config.numeros || []).length) return ultimaVerificacao;
 
     const linhas = [];
     if (avisar.length) {
@@ -340,8 +351,7 @@ export const verificarOffline = async () => {
       linhas.push(`✅ *Mico Leão* — ${voltaram.length === 1 ? "voltou a ficar ONLINE" : `${voltaram.length} voltaram a ficar ONLINE`}:`);
       for (const v of voltaram) linhas.push(`• ${v.nome}`);
     }
-    ultimaVerificacao = { em: new Date(), avisados: 0, erro: null };
-    if (!avisar.length && !(voltaram.length && config.avisarQuandoVoltar)) return ultimaVerificacao;
+    if (!linhas.length) return ultimaVerificacao;
 
     const estado = await lerEstadoConexao(config).catch((e) => e.message);
     if (estado !== "open") {
@@ -364,6 +374,32 @@ export const verificarOffline = async () => {
   } finally {
     verificando = false;
   }
+};
+
+const toleranciaDe = (config) => (config?.minutosTolerancia ?? 10) * 60 * 1000;
+
+// Sino de Alertas: o que está offline além da tolerância (trocadora) ou
+// já offline na última importação (Vending Pago)
+export const alertasOfflineSistema = async () => {
+  const toleranciaMs = toleranciaDe(await lerConfigWhatsapp());
+  const linhas = await AlertaOffline.findAll({ order: [["offlineDesde", "ASC"]] });
+  const ids = [...new Set(linhas.map((a) => a.maquinaId).filter(Boolean))];
+  const maquinas = ids.length ? await Maquina.findAll({ where: { id: ids }, attributes: ["id", "codigo", "tipo"] }) : [];
+  const maquinaPorId = new Map(maquinas.map((m) => [m.id, m]));
+  return linhas
+    .filter((a) => a.origem !== "BLYNK" || Date.now() - new Date(a.offlineDesde).getTime() >= toleranciaMs)
+    .map((a) => ({
+      id: a.chave,
+      titulo: a.nome,
+      origem: a.origem,
+      maquinaId: a.maquinaId,
+      maquina: maquinaPorId.has(a.maquinaId)
+        ? { id: a.maquinaId, codigo: maquinaPorId.get(a.maquinaId).codigo, tipo: maquinaPorId.get(a.maquinaId).tipo }
+        : undefined,
+      lojaId: a.lojaId,
+      mensagem: `${a.origem === "BLYNK" ? "Trocadora" : "Vending Pago"} offline desde ${horaSP(a.offlineDesde)}${a.avisadoEm ? " · avisado no WhatsApp" : ""}`,
+      createdAt: a.offlineDesde,
+    }));
 };
 
 // Para a tela: o que está offline agora

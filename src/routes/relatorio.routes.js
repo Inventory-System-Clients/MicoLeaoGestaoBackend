@@ -1,4 +1,5 @@
 import express from "express";
+import { alertasOffline } from "../controllers/whatsappController.js";
 import {
   balançoSemanal,
   alertasEstoque,
@@ -75,6 +76,13 @@ router.get(
   autenticar,
   autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"),
   alertasMaquinaParada,
+);
+// 10/12/2026: trocadora (Blynk) ou Vending Pago offline
+router.get(
+  "/alertas-offline",
+  autenticar,
+  autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"),
+  alertasOffline,
 );
 router.get(
   "/alertas-extintor",
