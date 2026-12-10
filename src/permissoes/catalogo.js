@@ -1313,6 +1313,21 @@ export const CATALOGO = [
         telas: ["/desenvolvimento"],
       },
       {
+        // 10/12/2026: Desenvolvimento → WhatsApp (Evolution API, alertas de offline)
+        chave: "whatsapp.configurar",
+        nome: "Configurar o WhatsApp dos alertas (trocadora e Vending Pago offline)",
+        rotas: [
+          "GET /api/whatsapp/config",
+          "PUT /api/whatsapp/config",
+          "GET /api/whatsapp/conexao",
+          "POST /api/whatsapp/conectar",
+          "POST /api/whatsapp/teste",
+          "GET /api/whatsapp/alertas",
+          "POST /api/whatsapp/verificar",
+        ],
+        telas: ["/desenvolvimento"],
+      },
+      {
         chave: "modoSeguranca.ativar",
         nome: "Ativar o modo segurança",
         rotas: ["POST /api/modo-seguranca/ativar"],

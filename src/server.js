@@ -697,6 +697,13 @@ const startServer = async () => {
         20 * 60 * 1000,
       ).unref();
       setTimeout(() => registrarLeiturasBlynk().catch((e) => console.error("[Blynk] leitura automática:", e.message)), 60000).unref();
+      // WhatsApp de alertas (Desenvolvimento → WhatsApp): a cada 2 min olha
+      // trocadoras e Vending Pago; só faz algo se estiver ligado na tela.
+      const { verificarOffline } = await import("./services/whatsappAlertas.js");
+      setInterval(
+        () => verificarOffline().catch((e) => console.error("[whatsapp] vigia offline:", e.message)),
+        2 * 60 * 1000,
+      ).unref();
       // Configurações (Desenvolvimento → Configurações): mesmo esquema
       const { recarregarConfiguracoes } = await import("./services/configuracoes.js");
       await recarregarConfiguracoes();

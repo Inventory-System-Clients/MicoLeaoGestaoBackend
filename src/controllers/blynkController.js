@@ -84,6 +84,23 @@ const carregarLigacoes = async () => {
   return { maquinas, dispositivos, porMaquina, semMaquina };
 };
 
+// Para o alerta de WhatsApp (services/whatsappAlertas.js): cada trocadora do
+// Blynk, online ou não, com a loja ligada no nome. null = Blynk não configurado.
+export const trocadorasParaAlerta = async () => {
+  if (!blynkConfigurado()) return null;
+  const { maquinas, dispositivos, porMaquina } = await carregarLigacoes();
+  const lojaDe = new Map();
+  for (const m of maquinas) {
+    const d = porMaquina.get(m.id)?.dispositivo;
+    if (d) lojaDe.set(String(d.id), `${m.loja.nome} · ${m.codigo}`);
+  }
+  return dispositivos.map((d) => ({
+    chave: `blynk:${d.id}`,
+    nome: lojaDe.has(String(d.id)) ? `Trocadora ${d.nome} (${lojaDe.get(String(d.id))})` : `Trocadora ${d.nome}`,
+    online: !d.status || d.status === "ONLINE",
+  }));
+};
+
 // Grava (ou sobe) o dia da trocadora. O dia é o da última atualização do
 // "Total do dia" (V10), não o do relógio: logo depois da meia-noite a placa
 // ainda pode estar com o dia anterior.

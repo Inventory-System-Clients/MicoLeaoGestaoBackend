@@ -86,6 +86,8 @@ import BlynkLeituraDiaria from "./BlynkLeituraDiaria.js";
 import VendaMaquina from "./VendaMaquina.js";
 import VendPagoTerminal from "./VendPagoTerminal.js";
 import VendPagoFaturamentoDia from "./VendPagoFaturamentoDia.js";
+import WhatsappConfig from "./WhatsappConfig.js";
+import AlertaOffline from "./AlertaOffline.js";
 // MovimentaÃ§Ã£o de VeÃ­culo -> VeÃ­culo e UsuÃ¡rio
 MovimentacaoVeiculo.belongsTo(Veiculo, {
   as: "veiculo",
@@ -835,6 +837,8 @@ ProjetoLojaMaquinaHistorico.belongsTo(Usuario, {
 });
 
 export {
+  WhatsappConfig,
+  AlertaOffline,
   BlynkLeituraDiaria,
   VendaMaquina,
   VendPagoTerminal,
