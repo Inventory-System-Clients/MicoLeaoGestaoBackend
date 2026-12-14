@@ -409,13 +409,19 @@ export const dashboardRelatorio = async (req, res) => {
       nest: true,
     });
 
+    // Última contagem de cada máquina numa consulta só
+    const idsPerformance = performanceRaw.map((p) => p.maquina.id);
+    const ultimasPerformance = idsPerformance.length
+      ? await sequelize.query(
+          `SELECT DISTINCT ON ("maquinaId") "maquinaId", "totalPos" FROM movimentacoes
+            WHERE "maquinaId" IN (:ids) ORDER BY "maquinaId", "dataColeta" DESC`,
+          { replacements: { ids: idsPerformance }, type: sequelize.QueryTypes.SELECT },
+        )
+      : [];
+    const ultimaPorMaquinaPerf = new Map(ultimasPerformance.map((u) => [u.maquinaId, u]));
     const performanceMaquinas = await Promise.all(
       performanceRaw.map(async (p) => {
-        const ultimaMov = await Movimentacao.findOne({
-          where: { maquinaId: p.maquina.id },
-          order: [["dataColeta", "DESC"]],
-          attributes: ["totalPos"],
-        });
+        const ultimaMov = ultimaPorMaquinaPerf.get(p.maquina.id);
 
         const estoqueAtual = ultimaMov ? ultimaMov.totalPos : 0;
         const capacidade = p.maquina.capacidadePadrao || 100;
@@ -528,33 +534,15 @@ export const buscarAlertasDeInconsistencia = async (req, res) => {
     });
     const alertas = [];
 
-    // Buscar alertas ignorados globalmente
-    const ignorados = await AlertaIgnorado.findAll();
-    const ignoradosSet = new Set(ignorados.map((a) => a.alertaId));
+    // Duas últimas coletas de todas as máquinas numa consulta só, e os
+    // ignorados só entre esses alertas
+    const ultimas = await ultimasDuasPorMaquina(maquinas.map((m) => m.id));
+    const ignoradosSet = await ignoradosEntre(
+      [...ultimas.values()].filter((l) => l.length >= 2).map((l) => `${l[0].maquinaId}-${l[0].id}`),
+    );
 
     for (const maquina of maquinas) {
-      // Busca as duas últimas movimentações da máquina
-      const movimentacoes = await Movimentacao.findAll({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-        limit: 2,
-        attributes: [
-          "id",
-          "usuarioId",
-          "contadorIn",
-          "contadorOut",
-          "fichas",
-          "sairam",
-          "dataColeta",
-        ],
-        include: [
-          {
-            model: Usuario,
-            as: "usuario",
-            attributes: ["id", "nome", "email"],
-          },
-        ],
-      });
+      const movimentacoes = ultimas.get(maquina.id);
 
       // CORREÇÃO APLICADA AQUI:
       // Se não houver pelo menos 2 movimentações, pula esta máquina.
@@ -931,12 +919,19 @@ export const alertasMaquinaParada = async (req, res) => {
 
     const agora = new Date();
     const alertas = [];
+    // Última coleta de cada máquina numa consulta só (antes: uma por máquina)
+    const ultimasLinhas = maquinas.length
+      ? await Movimentacao.findAll({
+          attributes: ["maquinaId", [fn("MAX", col("dataColeta")), "dataColeta"]],
+          where: { maquinaId: { [Op.in]: maquinas.map((m) => m.id) } },
+          group: ["maquinaId"],
+          raw: true,
+        })
+      : [];
+    const ultimaPorMaquina = new Map(ultimasLinhas.map((l) => [l.maquinaId, l]));
 
     for (const maquina of maquinas) {
-      const ultimaMovimentacao = await Movimentacao.findOne({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-      });
+      const ultimaMovimentacao = ultimaPorMaquina.get(maquina.id);
 
       const ultimaData = ultimaMovimentacao?.dataColeta
         ? new Date(ultimaMovimentacao.dataColeta)
@@ -2216,6 +2211,41 @@ export const relatorioTodasLojas = async (req, res) => {
   }
 };
 
+// Duas últimas coletas de cada máquina numa consulta só (antes: uma consulta
+// por máquina, ~1.200 por rodada do sino de Alertas). Mesmo formato que o
+// findAll com include de usuário: { id, usuarioId, contadorOut, contadorIn,
+// fichas, sairam, dataColeta, usuario: { id, nome, email } }.
+const ultimasDuasPorMaquina = async (maquinaIds) => {
+  const porMaquina = new Map();
+  if (!maquinaIds.length) return porMaquina;
+  const linhas = await sequelize.query(
+    `SELECT t.id, t."maquinaId", t."usuarioId", t.contador_out AS "contadorOut", t.contador_in AS "contadorIn",
+            t.fichas, t.sairam, t."dataColeta",
+            u.id AS "u_id", u.nome AS "u_nome", u.email AS "u_email"
+       FROM unnest(ARRAY[:ids]::uuid[]) AS mq(id)
+       CROSS JOIN LATERAL (
+         SELECT m.* FROM movimentacoes m WHERE m."maquinaId" = mq.id ORDER BY m."dataColeta" DESC LIMIT 2
+       ) t
+       LEFT JOIN usuarios u ON u.id = t."usuarioId"
+      ORDER BY t."maquinaId", t."dataColeta" DESC`,
+    { replacements: { ids: maquinaIds }, type: sequelize.QueryTypes.SELECT },
+  );
+  for (const l of linhas) {
+    const { u_id: uid, u_nome: unome, u_email: uemail, ...mov } = l;
+    mov.usuario = uid ? { id: uid, nome: unome, email: uemail } : null;
+    if (!porMaquina.has(mov.maquinaId)) porMaquina.set(mov.maquinaId, []);
+    porMaquina.get(mov.maquinaId).push(mov);
+  }
+  return porMaquina;
+};
+
+// Alertas ignorados só entre os ids candidatos (a tabela cresce com o tempo)
+const ignoradosEntre = async (ids) => {
+  if (!ids.length) return new Set();
+  const linhas = await AlertaIgnorado.findAll({ where: { alertaId: { [Op.in]: ids } }, attributes: ["alertaId"], raw: true });
+  return new Set(linhas.map((a) => a.alertaId));
+};
+
 // --- ALERTAS DE MOVIMENTAÇÃO OUT ---
 export const alertasMovimentacaoOut = async (req, res) => {
   try {
@@ -2224,30 +2254,12 @@ export const alertasMovimentacaoOut = async (req, res) => {
       include: [{ model: Loja, as: "loja", attributes: ["nome"] }],
     });
     const alertas = [];
-    const ignorados = await AlertaIgnorado.findAll();
-    const ignoradosSet = new Set(ignorados.map((a) => a.alertaId));
+    const ultimas = await ultimasDuasPorMaquina(maquinas.map((m) => m.id));
+    const ignoradosSet = await ignoradosEntre(
+      [...ultimas.values()].filter((l) => l.length >= 2).map((l) => `${l[0].maquinaId}-${l[0].id}`),
+    );
     for (const maquina of maquinas) {
-      const movimentacoes = await Movimentacao.findAll({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-        limit: 2,
-        attributes: [
-          "id",
-          "usuarioId",
-          "contadorOut",
-          "contadorIn",
-          "fichas",
-          "sairam",
-          "dataColeta",
-        ],
-        include: [
-          {
-            model: Usuario,
-            as: "usuario",
-            attributes: ["id", "nome", "email"],
-          },
-        ],
-      });
+      const movimentacoes = ultimas.get(maquina.id);
       if (!movimentacoes || movimentacoes.length < 2) continue;
       const atual = movimentacoes[0];
       const anterior = movimentacoes[1];
@@ -2300,30 +2312,12 @@ export const alertasMovimentacaoIn = async (req, res) => {
       include: [{ model: Loja, as: "loja", attributes: ["nome"] }],
     });
     const alertas = [];
-    const ignorados = await AlertaIgnorado.findAll();
-    const ignoradosSet = new Set(ignorados.map((a) => a.alertaId));
+    const ultimas = await ultimasDuasPorMaquina(maquinas.map((m) => m.id));
+    const ignoradosSet = await ignoradosEntre(
+      [...ultimas.values()].filter((l) => l.length >= 2).map((l) => `${l[0].maquinaId}-${l[0].id}`),
+    );
     for (const maquina of maquinas) {
-      const movimentacoes = await Movimentacao.findAll({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-        limit: 2,
-        attributes: [
-          "id",
-          "usuarioId",
-          "contadorOut",
-          "contadorIn",
-          "fichas",
-          "sairam",
-          "dataColeta",
-        ],
-        include: [
-          {
-            model: Usuario,
-            as: "usuario",
-            attributes: ["id", "nome", "email"],
-          },
-        ],
-      });
+      const movimentacoes = ultimas.get(maquina.id);
       if (!movimentacoes || movimentacoes.length < 2) continue;
       const atual = movimentacoes[0];
       const anterior = movimentacoes[1];
@@ -2375,6 +2369,7 @@ export const alertasBomDesempenho = async (req, res) => {
     });
     const alertas = [];
     const percentualAlerta = lerConfig("alertas.jogadasPercentual");
+    const ultimas = await ultimasDuasPorMaquina(maquinas.map((m) => m.id));
 
     for (const maquina of maquinas) {
       const jogadasEsperadas = Number(maquina.jogadasBoasPorPelucia || 0);
@@ -2392,19 +2387,7 @@ export const alertasBomDesempenho = async (req, res) => {
         continue;
       }
 
-      const movimentacoes = await Movimentacao.findAll({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
-        limit: 2,
-        attributes: ["id", "usuarioId", "contadorIn", "sairam", "dataColeta"],
-        include: [
-          {
-            model: Usuario,
-            as: "usuario",
-            attributes: ["id", "nome", "email"],
-          },
-        ],
-      });
+      const movimentacoes = ultimas.get(maquina.id);
 
       if (!movimentacoes || movimentacoes.length < 2) continue;
 

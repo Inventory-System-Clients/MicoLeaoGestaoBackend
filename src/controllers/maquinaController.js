@@ -536,59 +536,68 @@ export const deletarMaquina = async (req, res) => {
 };
 
 // US07 - Obter estoque atual da máquina
+// Estoque da máquina = "depois" (totalPos) da última coleta
+const resumoEstoqueMaquina = (maquina, ultima) => {
+  const estoqueAtual = ultima ? ultima.totalPos : 0;
+  const percentualEstoque = (estoqueAtual / maquina.capacidadePadrao) * 100;
+  const estoqueMinimo = (maquina.capacidadePadrao * maquina.percentualAlertaEstoque) / 100;
+  return {
+    maquina: {
+      id: maquina.id,
+      codigo: maquina.codigo,
+      nome: maquina.nome,
+      capacidadePadrao: maquina.capacidadePadrao,
+    },
+    estoqueAtual,
+    percentualEstoque: percentualEstoque.toFixed(2),
+    estoqueMinimo,
+    alertaEstoqueBaixo: maquina.entregaPremio !== false && estoqueAtual < estoqueMinimo,
+    ultimaAtualizacao: ultima?.dataColeta,
+  };
+};
+
+// GET /maquinas/:id/estoque — com id "todas" (opcional ?ids=a,b,c ou
+// ?lojaId=): a lista de todas numa consulta só. As telas faziam uma chamada
+// por máquina.
 export const obterEstoqueAtual = async (req, res) => {
   try {
     const { id } = req.params;
 
-    console.log("🔍 [obterEstoqueAtual] Buscando estoque para máquina:", id);
+    if (id === "todas") {
+      const where = {};
+      if (req.query.ids) where.id = { [Op.in]: String(req.query.ids).split(",").filter(Boolean) };
+      if (req.query.lojaId) where.lojaId = req.query.lojaId;
+      const maquinas = await Maquina.findAll({
+        where,
+        attributes: ["id", "codigo", "nome", "capacidadePadrao", "percentualAlertaEstoque", "entregaPremio"],
+        raw: true,
+      });
+      const ids = maquinas.map((m) => m.id);
+      const ultimas = ids.length
+        ? await sequelize.query(
+            `SELECT DISTINCT ON ("maquinaId") "maquinaId", "totalPos", "dataColeta" FROM movimentacoes
+              WHERE "maquinaId" IN (:ids) ORDER BY "maquinaId", "dataColeta" DESC`,
+            { replacements: { ids }, type: sequelize.QueryTypes.SELECT },
+          )
+        : [];
+      const ultimaPor = new Map(ultimas.map((u) => [u.maquinaId, u]));
+      return res.json(maquinas.map((m) => resumoEstoqueMaquina(m, ultimaPor.get(m.id))));
+    }
 
     const maquina = await Maquina.findByPk(id);
 
     if (!maquina) {
-      console.log("❌ [obterEstoqueAtual] Máquina não encontrada:", id);
       return res.status(404).json({ error: "Máquina não encontrada" });
     }
 
-    // Buscar última movimentação
+    // Última movimentação (só o que a conta usa)
     const ultimaMovimentacao = await Movimentacao.findOne({
       where: { maquinaId: maquina.id },
+      attributes: ["totalPos", "dataColeta"],
       order: [["dataColeta", "DESC"]],
     });
 
-    console.log("📦 [obterEstoqueAtual] Última movimentação:", {
-      id: ultimaMovimentacao?.id,
-      dataColeta: ultimaMovimentacao?.dataColeta,
-      totalPre: ultimaMovimentacao?.totalPre,
-      sairam: ultimaMovimentacao?.sairam,
-      abastecidas: ultimaMovimentacao?.abastecidas,
-      totalPos: ultimaMovimentacao?.totalPos,
-    });
-
-    const estoqueAtual = ultimaMovimentacao ? ultimaMovimentacao.totalPos : 0;
-    const percentualEstoque = (estoqueAtual / maquina.capacidadePadrao) * 100;
-    const estoqueMinimo =
-      (maquina.capacidadePadrao * maquina.percentualAlertaEstoque) / 100;
-
-    console.log("✅ [obterEstoqueAtual] Estoque calculado:", {
-      estoqueAtual,
-      percentualEstoque: percentualEstoque.toFixed(2),
-      estoqueMinimo,
-      alertaEstoqueBaixo: estoqueAtual < estoqueMinimo,
-    });
-
-    res.json({
-      maquina: {
-        id: maquina.id,
-        codigo: maquina.codigo,
-        nome: maquina.nome,
-        capacidadePadrao: maquina.capacidadePadrao,
-      },
-      estoqueAtual,
-      percentualEstoque: percentualEstoque.toFixed(2),
-      estoqueMinimo,
-      alertaEstoqueBaixo: maquina.entregaPremio !== false && estoqueAtual < estoqueMinimo,
-      ultimaAtualizacao: ultimaMovimentacao?.dataColeta,
-    });
+    res.json(resumoEstoqueMaquina(maquina, ultimaMovimentacao));
   } catch (error) {
     console.error("❌ [obterEstoqueAtual] Erro ao obter estoque:", error);
     res.status(500).json({ error: "Erro ao obter estoque" });

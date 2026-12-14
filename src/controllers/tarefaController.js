@@ -283,8 +283,15 @@ export const sincronizarTarefasAutomaticas = async ({ forcar = false } = {}) => 
       });
     }
 
+    // Só as tarefas deste aviso (extintor e contrato). As de malote,
+    // manutenção e projeto também são automáticas, mas são da agenda
+    // (agendaSincronizar): antes entravam aqui e, abertas, eram canceladas
+    // por não estarem na lista de vigentes. E a lista crescia para sempre.
     const existentes = await Tarefa.findAll({
-      where: { automatica: true, origem: { [Op.ne]: null } },
+      where: {
+        automatica: true,
+        [Op.or]: [{ origem: { [Op.like]: "EXTINTOR:%" } }, { origem: { [Op.like]: "CONTRATO:%" } }],
+      },
       attributes: ["id", "origem", "status", "tipo", "dados", "historico"],
     });
     const origensExistentes = new Set(existentes.map((tarefa) => tarefa.origem));

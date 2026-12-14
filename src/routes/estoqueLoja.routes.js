@@ -31,6 +31,8 @@ router.use((req, res, next) => {
 router.param("lojaId", async (req, res, next, lojaId) => {
   try {
     if (/\/analise\/?$/.test(req.path)) return next();
+    // "todas": todas as lojas numa chamada só (cada item já vem com o lojaId dono)
+    if (lojaId === "todas") return next();
     req.params.lojaId = await lojaDoEstoque(lojaId);
     next();
   } catch (error) {

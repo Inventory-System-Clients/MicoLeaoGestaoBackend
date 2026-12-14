@@ -480,7 +480,8 @@ export const listarMovimentacoes = async (req, res) => {
       where,
       include,
       order: [["dataColeta", "DESC"]],
-      limit: parseInt(limite),
+      // Teto de 1000 por chamada (sem teto, um pedido podia trazer a tabela toda)
+      limit: Math.min(Math.max(parseInt(limite, 10) || 50, 1), 1000),
     });
 
     res.json(
@@ -1045,12 +1046,13 @@ export const alertasAbastecimentoIncompleto = async (req, res) => {
     const usuarioId = req.usuario?.id;
 
     // Busca movimentações no período, loja e máquina
-    const whereMov = {};
-    if (dataInicio || dataFim) {
-      whereMov.dataColeta = {};
-      if (dataInicio) whereMov.dataColeta[Op.gte] = new Date(dataInicio);
-      if (dataFim) whereMov.dataColeta[Op.lte] = new Date(dataFim);
-    }
+    // Só coletas com abastecimento. Sem período informado (sino de Alertas,
+    // a cada 3 min), olha os últimos 60 dias: antes lia a tabela inteira.
+    const whereMov = { abastecidas: { [Op.gt]: 0 } };
+    whereMov.dataColeta = {};
+    if (dataInicio) whereMov.dataColeta[Op.gte] = new Date(dataInicio);
+    else if (!dataFim) whereMov.dataColeta[Op.gte] = new Date(Date.now() - 60 * 24 * 3600 * 1000);
+    if (dataFim) whereMov.dataColeta[Op.lte] = new Date(dataFim);
     if (maquinaId) {
       whereMov.maquinaId = maquinaId;
     }
@@ -1079,12 +1081,18 @@ export const alertasAbastecimentoIncompleto = async (req, res) => {
     // Busca movimentações com abastecimento
     const movimentacoes = await Movimentacao.findAll({
       where: whereMov,
+      attributes: ["id", "maquinaId", "dataColeta", "totalPre", "abastecidas", "observacoes"],
       include,
       order: [["dataColeta", "DESC"]],
+      // As 2.000 coletas com abastecimento mais recentes bastam para o aviso
+      limit: 2000,
     });
 
-    // Buscar alertas ignorados globalmente
-    const ignorados = await AlertaIgnorado.findAll();
+    // Alertas ignorados: só os destas movimentações
+    const candidatos = movimentacoes.map((mov) => `abastecimento-${mov.maquina.id}-${mov.id}`);
+    const ignorados = candidatos.length
+      ? await AlertaIgnorado.findAll({ where: { alertaId: { [Op.in]: candidatos } }, attributes: ["alertaId"] })
+      : [];
     const ignoradosSet = new Set(ignorados.map((a) => a.alertaId));
 
     // Gera alertas para abastecimento incompleto

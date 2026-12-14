@@ -1100,6 +1100,8 @@ export const listarManutencoes = async (req, res) => {
 
     // Histórico: as finalizadas (feitas e com o gasto lançado)
     const historico = req.query.historico === "1" || req.query.historico === "true";
+    // abertas=1: só as que ainda não terminaram (sino, visões, painel)
+    const abertas = req.query.abertas === "1";
     const lojas = await lojasDoUsuario(req.usuario);
     if (!temAcao(req.usuario, "manutencao.gerenciarTodas")) {
       // Pendente: quem é do setor (ou a pessoa escolhida). Depois de aceita,
@@ -1109,7 +1111,7 @@ export const listarManutencoes = async (req, res) => {
       if (historico) {
         where.status = "FINALIZADA";
       } else {
-        where.status = { [Op.ne]: "FINALIZADA" };
+        where.status = abertas ? { [Op.notIn]: ["CONCLUIDA", "FINALIZADA"] } : { [Op.ne]: "FINALIZADA" };
         const seteDiasAtras = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         where[Op.and] = [
           { [Op.or]: [{ status: { [Op.ne]: "RECUSADA" } }, { autorizadaEm: { [Op.gte]: seteDiasAtras } }] },
@@ -1135,6 +1137,15 @@ export const listarManutencoes = async (req, res) => {
         where.status = "FINALIZADA";
       } else if (status && STATUS_VALIDOS.includes(status)) {
         where.status = status;
+      } else if (abertas) {
+        where.status = { [Op.notIn]: ["CONCLUIDA", "FINALIZADA"] };
+      } else if (!dataInicio && !dataFim && !maquinaId) {
+        // Sem filtro: as finalizadas só dos últimos 90 dias (as antigas
+        // ficam no Histórico). Antes vinha a história inteira, em toda tela.
+        const noventaDias = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+        where[Op.and] = [
+          { [Op.or]: [{ status: { [Op.ne]: "FINALIZADA" } }, { finalizadaEm: { [Op.gte]: noventaDias } }, { finalizadaEm: null, updatedAt: { [Op.gte]: noventaDias } }] },
+        ];
       }
 
       if (lojaId) {
@@ -1173,14 +1184,28 @@ export const listarManutencoes = async (req, res) => {
       }
     }
 
+    // Histórico: as 300 mais recentes. Primeiro só os ids (o include junta
+    // muitas tabelas e multiplica linhas), depois os detalhes desses 300.
+    // (Só quando o filtro não depende das tabelas juntadas: admin sem "usuarioId".)
+    let idsHistorico = null;
+    const filtroSoDaTabela = !where[Op.or] && !usuarioId;
+    if (historico && filtroSoDaTabela) {
+      const ultimas = await Manutencao.findAll({
+        where,
+        attributes: ["id"],
+        order: [["finalizadaEm", "DESC NULLS LAST"], ["createdAt", "DESC"]],
+        limit: 300,
+        raw: true,
+      });
+      idsHistorico = ultimas.map((m) => m.id);
+    }
     const manutencoes = await Manutencao.findAll({
-      where,
+      where: idsHistorico ? { ...where, id: { [Op.in]: idsHistorico } } : where,
       include,
       subQuery: false,
       order: historico ? [["finalizadaEm", "DESC NULLS LAST"], ["createdAt", "DESC"]] : [["createdAt", "DESC"]],
     });
 
-    // Histórico: as 300 mais recentes
     res.json(await comDestinatarios(historico ? manutencoes.slice(0, 300) : manutencoes, req.usuario));
   } catch (error) {
     console.error("Erro ao listar manutenções:", error);

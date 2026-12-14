@@ -56,9 +56,12 @@ import { registrarAuditoriaEstoque } from "../utils/auditoriaEstoque.js";
 export const listarEstoqueLoja = async (req, res) => {
   try {
     const { lojaId } = req.params;
+    // "todas": o estoque de todas as lojas numa chamada só (cada item tem
+    // lojaId). As telas faziam uma chamada por loja.
+    const where = lojaId === "todas" ? {} : { lojaId };
 
     const estoque = await EstoqueLoja.findAll({
-      where: { lojaId },
+      where,
       include: [
         {
           model: Produto,
@@ -491,9 +494,12 @@ export const deletarEstoqueLoja = async (req, res) => {
 export const alertasEstoqueLoja = async (req, res) => {
   try {
     const { lojaId } = req.params;
+    // "todas": todas as lojas numa chamada só (o sino de Alertas fazia uma
+    // chamada por loja a cada 3 min)
+    const where = lojaId === "todas" ? {} : { lojaId };
 
     const estoques = await EstoqueLoja.findAll({
-      where: { lojaId },
+      where,
       include: [
         {
           model: Produto,

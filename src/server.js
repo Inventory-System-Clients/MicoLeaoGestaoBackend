@@ -1,6 +1,7 @@
 ﻿import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import compression from "compression";
 import morgan from "morgan";
 import dotenv from "dotenv";
 import path from "path";
@@ -73,6 +74,8 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
+// Respostas compactadas (gzip): listas e relatórios grandes chegam bem menores
+app.use(compression({ threshold: 2048 }));
 app.use(morgan("dev"));
 app.use(express.json({ limit: "12mb" }));
 app.use(express.urlencoded({ extended: true }));
@@ -1416,6 +1419,11 @@ const startServer = async () => {
       console.log(`🚀 Servidor rodando na porta ${PORT}`);
       console.log(`📍 http://localhost:${PORT}`);
       console.log(`🏥 Health check: http://localhost:${PORT}/health`);
+
+      // Índices de desempenho: depois de subir, sem travar o banco
+      import("./database/indicesDesempenho.js")
+        .then(({ criarIndicesDesempenho }) => criarIndicesDesempenho())
+        .catch((erro) => console.warn("Índices de desempenho:", erro.message));
 
       // Agendar limpeza automática de dados antigos apenas quando explicitamente habilitada
       if (process.env.NODE_ENV === "production" && dataRetentionEnabled) {
