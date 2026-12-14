@@ -460,12 +460,14 @@ export const CATALOGO = [
     acoes: [
       {
         chave: "relatorios.ver",
-        nome: "Ver relatórios (balanço, desempenho, impressão, todas as lojas)",
+        nome: "Ver relatórios (financeiro, lojas, máquinas, estoque, movimentações e tudo mais)",
         rotas: [
           "GET /api/relatorios/balanco-semanal",
           "GET /api/relatorios/performance-maquinas",
           "GET /api/relatorios/todas-lojas",
           "GET /api/relatorios/dashboard",
+          "GET /api/relatorios/geral/:secao",
+          "GET /api/relatorios/faturamento-maquinas",
         ],
         telas: ["/relatorios"],
       },
@@ -491,8 +493,8 @@ export const CATALOGO = [
       },
       {
         chave: "graficos.ver",
-        nome: "Ver gráficos (faturamento, ranking de lucro)",
-        rotas: ["GET /api/graficos/dashboard", "GET /api/graficos/ranking-lucro-bruto-lojas"],
+        nome: "Ver gráficos (evolução, rankings e composição)",
+        rotas: ["GET /api/graficos/dashboard", "GET /api/graficos/ranking-lucro-bruto-lojas", "GET /api/graficos/geral/:secao"],
         telas: ["/graficos"],
       },
       {

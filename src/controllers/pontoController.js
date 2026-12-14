@@ -53,7 +53,7 @@ const configDe = (usuario) => ({
 });
 
 // Feriados do período: nacionais + os períodos do calendário marcados como feriado
-const carregarFeriados = async (inicio, fim) => {
+export const carregarFeriados = async (inicio, fim) => {
   const locais = await PeriodoCalendario.findAll({
     where: { feriado: true, dataInicio: { [Op.lte]: fim }, dataFim: { [Op.gte]: inicio } },
     attributes: ["titulo", "dataInicio", "dataFim"],
@@ -107,7 +107,7 @@ const batidasDoPeriodo = async (usuarioId, inicio, fim) =>
     })
   ).map(formatar);
 
-const espelhoDoUsuario = async (usuario, inicio, fim, feriados = null) =>
+export const espelhoDoUsuario = async (usuario, inicio, fim, feriados = null) =>
   montarEspelho({
     inicio,
     fim,
@@ -117,7 +117,7 @@ const espelhoDoUsuario = async (usuario, inicio, fim, feriados = null) =>
     feriados: feriados || (await carregarFeriados(inicio, fim)),
   });
 
-const funcionariosComPonto = () =>
+export const funcionariosComPonto = () =>
   Usuario.findAll({
     where: { ativo: true, semPonto: false, role: { [Op.notIn]: perfisSemPonto() } },
     attributes: ATRIBUTOS_USUARIO,

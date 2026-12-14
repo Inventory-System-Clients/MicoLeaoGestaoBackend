@@ -183,7 +183,7 @@ export const ESTRUTURA_DRE = [
 ];
 
 // Lançamento de DRE: { categoria, mes, valor (positivo = natural da categoria), origem, descricao, lojaId }
-const lancamentosDeCompetencia = async ({ inicio, fim, empresaId, lojaId, incluirSistema, cats, config }) => {
+export const lancamentosDeCompetencia = async ({ inicio, fim, empresaId, lojaId, incluirSistema, cats, config }) => {
   const lista = [];
   const add = (categoria, dia, valor, origem, descricao, loja, extra = {}) => {
     if (!categoria || !valor) return;

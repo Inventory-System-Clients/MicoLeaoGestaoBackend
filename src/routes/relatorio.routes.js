@@ -17,6 +17,7 @@ import {
   alertasBomDesempenho,
   relatorioTransferenciasMaquinas,
 } from "../controllers/relatorioController.js";
+import { relatorioGeral } from "../controllers/relatorioGeralController.js";
 import { faturamentoMaquinasMes } from "../controllers/faturamentoMaquinasController.js";
 import { alertasAbastecimentoIncompleto } from "../controllers/movimentacaoController.js";
 import { autenticar, autorizarRole } from "../middlewares/auth.js";
@@ -121,6 +122,8 @@ router.get(
   autorizarRole("ADMIN"),
   faturamentoMaquinasMes,
 );
+// Relatórios novos (15/12/2026): uma seção por vez, com filtros
+router.get("/geral/:secao", autenticar, autorizarRole("ADMIN"), relatorioGeral);
 router.get(
   "/dashboard",
   autenticar,

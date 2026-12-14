@@ -84,7 +84,7 @@ const calcularValorDesconto = (valorTotalPedido, descontoTipo, descontoValor) =>
 // historicoCotacao (opcional): pra compra em dólar, devolve `cotacaoDolar` —
 // a cotação do recebimento (ou a de hoje, se ainda não chegou) — e os totais
 // convertidos em real, pra tela mostrar a conversão embaixo do valor.
-const comAgregados = (compra, historicoCotacao) => {
+export const comAgregados = (compra, historicoCotacao) => {
   const plain = compra.toJSON ? compra.toJSON() : compra;
   const moedaPedido = plain.moeda || "BRL";
 
