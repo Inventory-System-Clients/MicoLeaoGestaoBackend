@@ -19,6 +19,7 @@ import {
 import { executarTransferenciaMaquina } from "../controllers/maquinaController.js";
 import { decidirAcesso, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
 import { listarRotasDaApi } from "../permissoes/rotasDaApi.js";
+import { rotuloMalote } from "../utils/malote.js";
 
 export const erroTarefa = (status, mensagem) =>
   Object.assign(new Error(mensagem), { status });
@@ -365,7 +366,7 @@ Object.assign(ACOES_TAREFA, {
       const malote = await carregarMaloteTravado(tarefa);
       if (malote.status !== "AGUARDANDO_RECOLHIMENTO") throw erroTarefa(409, "Esse malote já foi recolhido.");
       await malote.update({ status: "RECOLHIDO", recolhidoEm: new Date(), recolhidoPorId: executor.id });
-      return { mensagem: `Malote ${malote.numeroLacre} recolhido.` };
+      return { mensagem: `Malote ${rotuloMalote(malote)} recolhido.` };
     },
   },
   MALOTE_CONTAR: {
@@ -387,7 +388,7 @@ Object.assign(ACOES_TAREFA, {
         contadoEm: new Date(),
         contadoPorId: executor.id,
       });
-      return { mensagem: `Malote ${malote.numeroLacre} contado: ${reais(valor)}.`, valorContado: valor };
+      return { mensagem: `Malote ${rotuloMalote(malote)} contado: ${reais(valor)}.`, valorContado: valor };
     },
   },
   // Manutenção e projeto: aceitar/concluir continuam nas telas deles (têm

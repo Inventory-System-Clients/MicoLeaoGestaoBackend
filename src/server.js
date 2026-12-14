@@ -358,6 +358,12 @@ const startServer = async () => {
       if (maquinasNoDeposito?.rowCount) {
         console.log(`✅ ${maquinasNoDeposito.rowCount} máquina(s) da loja Depósito Principal passaram para o depósito (sem loja)`);
       }
+      // Número do malote (a bolsa), além do lacre
+      const colunasMalotes = await queryInterface.describeTable("malotes");
+      if (!colunasMalotes.numero_malote) {
+        await queryInterface.addColumn("malotes", "numero_malote", { type: DataTypes.STRING(50), allowNull: true });
+        console.log("✅ Coluna numero_malote adicionada em malotes!");
+      }
       // Produto montado: componente pode ser produto, insumo ou peça
       const colunasComposicao = await queryInterface.describeTable("composicao_produtos");
       if (!colunasComposicao.tipo) {

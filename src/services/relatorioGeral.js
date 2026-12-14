@@ -1237,6 +1237,7 @@ const operacao = async (f) => {
     .filter((m) => f.lojaPassa(m.lojaId))
     .map((m) => ({
       dia: diaBrt(m.created_at),
+      malote: m.numeroMalote || "—",
       lacre: m.numeroLacre || "—",
       loja: f.cad.nomeLoja(m.lojaId),
       status: NOMES_STATUS_MALOTE[m.status] || m.status,

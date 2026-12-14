@@ -7,6 +7,7 @@
 // tarefa muda a origem) fica em agendaLigacoes.js.
 import { Op } from "sequelize";
 import { Tarefa, Malote, Manutencao, ProjetoLoja, Loja } from "../models/index.js";
+import { rotuloMalote } from "../utils/malote.js";
 
 const ABERTAS = ["PENDENTE", "ACEITA", "RECUSADA"];
 const dataBr = (data) => (data ? String(data).slice(0, 10).split("-").reverse().join("/") : "");
@@ -145,7 +146,7 @@ export const sincronizarTarefasDoMalote = async (maloteOuId, { transaction, excl
   await sincronizarTarefa(
     `MALOTE_RECOLHER:${malote.id}`,
     {
-      titulo: `Recolher malote ${malote.numeroLacre} · ${nomeLoja}`,
+      titulo: `Recolher malote ${rotuloMalote(malote)} · ${nomeLoja}`,
       tipo: "MALOTE_RECOLHER",
       data: malote.dataRecolhimento,
       lojaId: malote.lojaId,
@@ -159,7 +160,7 @@ export const sincronizarTarefasDoMalote = async (maloteOuId, { transaction, excl
   await sincronizarTarefa(
     `MALOTE_CONTAR:${malote.id}`,
     {
-      titulo: `Contar malote ${malote.numeroLacre} · ${nomeLoja}`,
+      titulo: `Contar malote ${rotuloMalote(malote)} · ${nomeLoja}`,
       tipo: "MALOTE_CONTAR",
       data: malote.dataContagem,
       lojaId: malote.lojaId,

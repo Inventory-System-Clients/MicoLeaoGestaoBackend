@@ -3,6 +3,7 @@ import { sequelize } from "../database/connection.js";
 import { Malote, Loja, Usuario } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
 import { sincronizarTarefasDoMalote } from "../services/agendaSincronizar.js";
+import { rotuloMalote } from "../utils/malote.js";
 
 // Malotes de dinheiro (Financeiro > Malotes). Ver models/Malote.js.
 // Quem gerencia (malotes.gerenciar): cadastra, edita, exclui, desfaz e vê todos.
@@ -33,6 +34,18 @@ const lerLacres = (body) => {
   const repetidos = limpos.filter((n, i) => limpos.indexOf(n) !== i);
   if (repetidos.length) throw erro(400, `Lacre repetido: ${[...new Set(repetidos)].join(", ")}.`);
   return limpos;
+};
+
+// Número do malote: um para todos (numeroMalote) ou um por lacre
+// (numerosMalote: { LACRE: "12" }). Vazio = sem número.
+const lerNumeroMalote = (valor) => {
+  const limpo = String(valor ?? "").trim().toUpperCase();
+  if (limpo.length > 50) throw erro(400, "Número do malote muito longo (máx. 50).");
+  return limpo || null;
+};
+const numeroMaloteDoLacre = (body, lacre) => {
+  const porLacre = body.numerosMalote && typeof body.numerosMalote === "object" ? body.numerosMalote : {};
+  return lerNumeroMalote(porLacre[lacre] ?? body.numeroMalote);
 };
 
 const lerPessoas = async (ids, papel) => {
@@ -127,7 +140,10 @@ export const listar = async (req, res) => {
     const where = {};
     if (status && ORDEM_STATUS[status] !== undefined) where.status = status;
     if (lojaId) where.lojaId = lojaId;
-    if (busca) where.numeroLacre = { [Op.iLike]: `%${String(busca).trim()}%` };
+    if (busca) {
+      const termo = `%${String(busca).trim()}%`;
+      where[Op.and] = [{ [Op.or]: [{ numeroLacre: { [Op.iLike]: termo } }, { numeroMalote: { [Op.iLike]: termo } }] }];
+    }
     if (escopo === "minhas") {
       where[Op.or] = [
         { recolhimentoIds: { [Op.contains]: [String(usuario.id)] } },
@@ -137,7 +153,7 @@ export const listar = async (req, res) => {
     // Já usados em registro de dinheiro: só os últimos 60 dias (a não ser que filtre por status)
     if (!status) {
       const limite = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
-      where[Op.and] = [{ [Op.or]: [{ status: { [Op.ne]: "NO_REGISTRO" } }, { updated_at: { [Op.gte]: limite } }] }];
+      where[Op.and] = [...(where[Op.and] || []), { [Op.or]: [{ status: { [Op.ne]: "NO_REGISTRO" } }, { updated_at: { [Op.gte]: limite } }] }];
     }
 
     const malotes = await Malote.findAll({ where, include: incluirLoja, limit: 2000 });
@@ -182,6 +198,7 @@ export const criar = async (req, res) => {
       const novos = await Malote.bulkCreate(
         lacres.map((numeroLacre) => ({
           numeroLacre,
+          numeroMalote: numeroMaloteDoLacre(req.body, numeroLacre),
           lojaId: loja.id,
           dataRecolhimento,
           dataContagem,
@@ -238,6 +255,7 @@ export const editar = async (req, res) => {
       await malote.update(
         {
           numeroLacre,
+          numeroMalote: req.body.numeroMalote !== undefined ? lerNumeroMalote(req.body.numeroMalote) : malote.numeroMalote,
           lojaId,
           dataRecolhimento,
           dataContagem,
@@ -406,7 +424,7 @@ export const eventosDeMalotes = async (inicio, fim) => {
       eventos.push({
         id: `malote-rec-${m.id}`,
         categoria: "malote",
-        titulo: `💰 Recolher malote ${m.numeroLacre} · ${loja}`,
+        titulo: `💰 Recolher malote ${rotuloMalote(m)} · ${loja}`,
         detalhe: `Recolhimento: ${nomesDe(m.recolhimentoIds)}${feito ? " · ✅ recolhido" : ""}`,
         data: m.dataRecolhimento,
         status: feito ? "FEITA" : "PENDENTE",
@@ -420,7 +438,7 @@ export const eventosDeMalotes = async (inicio, fim) => {
       eventos.push({
         id: `malote-cont-${m.id}`,
         categoria: "malote",
-        titulo: `🧮 Contar malote ${m.numeroLacre} · ${loja}`,
+        titulo: `🧮 Contar malote ${rotuloMalote(m)} · ${loja}`,
         detalhe: `Contagem: ${nomesDe(m.contagemIds)}${feito ? " · ✅ contado" : ""}`,
         data: m.dataContagem,
         status: feito ? "FEITA" : "PENDENTE",

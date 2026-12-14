@@ -380,7 +380,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
 
   const malotes = await Malote.findAll({
     where: { lojaId: maquina.lojaId, status: "CONTADO", registroDinheiroId: null },
-    attributes: ["id", "numeroLacre", "valorContado", "dataRecolhimento", "dataContagem"],
+    attributes: ["id", "numeroLacre", "numeroMalote", "valorContado", "dataRecolhimento", "dataContagem"],
     order: [["dataContagem", "ASC"], ["numeroLacre", "ASC"]],
     raw: true,
   });
@@ -685,13 +685,13 @@ const registroDinheiroController = {
       if (!registro) return res.status(404).json({ error: "Registro não encontrado." });
       const [trava, malotes, gastos] = await Promise.all([
         fechamentoQueTrava(registro),
-        Malote.findAll({ where: { registroDinheiroId: registro.id }, attributes: ["numeroLacre", "valorContado"] }),
+        Malote.findAll({ where: { registroDinheiroId: registro.id }, attributes: ["numeroLacre", "numeroMalote", "valorContado"] }),
         GastoVariavel.findAll({ where: { registroDinheiroId: registro.id }, attributes: ["nome", "valor"] }),
       ]);
       return res.json({
         podeExcluir: !trava,
         motivo: trava,
-        malotes: malotes.map((m) => ({ numeroLacre: m.numeroLacre, valor: Number(m.valorContado || 0) })),
+        malotes: malotes.map((m) => ({ numeroLacre: m.numeroLacre, numeroMalote: m.numeroMalote, valor: Number(m.valorContado || 0) })),
         gastosVariaveis: gastos.map((g) => ({ nome: g.nome, valor: Number(g.valor || 0) })),
       });
     } catch (err) {

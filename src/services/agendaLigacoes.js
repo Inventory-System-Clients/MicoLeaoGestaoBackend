@@ -16,6 +16,7 @@ import {
   ProjetoLoja,
 } from "../models/index.js";
 import { erroTarefa } from "./tarefaAcoes.js";
+import { rotuloMalote } from "../utils/malote.js";
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 const dataBr = (data) => (data ? String(data).slice(0, 10).split("-").reverse().join("/") : "");
@@ -64,7 +65,7 @@ export const LIGACOES = {
         await moverRelacionada(`MALOTE_CONTAR:${malote.id}`, novaData);
       }
       await malote.update(mudancas, { transaction });
-      return `Malote ${malote.numeroLacre}: recolhimento ${dataBr(novaData)}${extra}`;
+      return `Malote ${rotuloMalote(malote)}: recolhimento ${dataBr(novaData)}${extra}`;
     },
   },
   MALOTE_CONTAR: {
@@ -83,7 +84,7 @@ export const LIGACOES = {
         throw erroTarefa(400, `A contagem não pode ser antes do recolhimento (${dataBr(malote.dataRecolhimento)}).`);
       }
       await malote.update({ dataContagem: novaData }, { transaction });
-      return `Malote ${malote.numeroLacre}: contagem ${dataBr(novaData)}`;
+      return `Malote ${rotuloMalote(malote)}: contagem ${dataBr(novaData)}`;
     },
   },
   MANUTENCAO: {

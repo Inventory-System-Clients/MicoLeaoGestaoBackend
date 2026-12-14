@@ -2,7 +2,7 @@ import { DataTypes } from "sequelize";
 import { sequelize } from "../database/connection.js";
 
 // Malote de dinheiro de uma loja (Financeiro > Malotes). Identificado pelo
-// número do lacre. Tem dia e pessoas para recolher (aparece na rota e no
+// número do lacre (único) e pelo número do malote. Tem dia e pessoas para recolher (aparece na rota e no
 // calendário) e dia e pessoas para contar (podem ser as mesmas ou outras).
 //
 // Status: AGUARDANDO_RECOLHIMENTO -> RECOLHIDO -> CONTADO -> NO_REGISTRO
@@ -23,6 +23,12 @@ const Malote = sequelize.define(
       allowNull: false,
       unique: true,
       field: "numero_lacre",
+    },
+    // Número do malote (a bolsa). Não é único: a mesma bolsa volta com outro lacre.
+    numeroMalote: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+      field: "numero_malote",
     },
     lojaId: {
       type: DataTypes.UUID,

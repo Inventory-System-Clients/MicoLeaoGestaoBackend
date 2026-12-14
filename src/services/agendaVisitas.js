@@ -203,9 +203,10 @@ export const detalhesDasVisitas = async (tarefas, usuario, { verTodos = false } 
   ]);
   const maloteIds = tarefasMalote.map((t) => t.dados?.maloteId).filter(Boolean);
   const malotes = maloteIds.length
-    ? await Malote.findAll({ where: { id: maloteIds }, attributes: ["id", "numeroLacre"] })
+    ? await Malote.findAll({ where: { id: maloteIds }, attributes: ["id", "numeroLacre", "numeroMalote"] })
     : [];
   const lacreDoMalote = new Map(malotes.map((m) => [m.id, m.numeroLacre]));
+  const numeroDoMalote = new Map(malotes.map((m) => [m.id, m.numeroMalote]));
   const lojaPorId = new Map(lojas.map((l) => [l.id, l.toJSON()]));
 
   const detalhes = new Map();
@@ -241,6 +242,7 @@ export const detalhesDasVisitas = async (tarefas, usuario, { verTodos = false } 
           tarefaId: t.id,
           maloteId: t.dados?.maloteId || null,
           numeroLacre: lacreDoMalote.get(t.dados?.maloteId) || "?",
+          numeroMalote: numeroDoMalote.get(t.dados?.maloteId) || null,
           data: t.data,
           // Recolhe quem está no recolhimento (ou a gestão)
           podeRecolher:
