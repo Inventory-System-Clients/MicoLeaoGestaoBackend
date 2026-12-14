@@ -309,7 +309,7 @@ const calendarioController = {
           id: `transferencia-${transferencia.id}`,
           categoria: "transferencia",
           titulo: `Máquina ${transferencia.maquina?.codigo || ""} transferida`,
-          detalhe: `${transferencia.lojaOrigem?.nome || "Depósito"} → ${transferencia.lojaDestino?.nome || "Depósito"}`,
+          detalhe: `${transferencia.lojaOrigem?.nome || "Depósito Principal"} → ${transferencia.lojaDestino?.nome || "Depósito Principal"}`,
           data: transferencia.dataTransferencia,
           link: "/relatorios/transferencias-maquinas",
         })),

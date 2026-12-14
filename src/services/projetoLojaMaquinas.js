@@ -26,7 +26,7 @@ const nomeDaMaquina = (maquina) =>
   maquina?.codigo ? `${maquina.codigo} — ${maquina.nome || ""}`.trim() : maquina?.nome || "Máquina";
 
 const nomeDaLoja = async (lojaId, transaction) => {
-  if (!lojaId) return "Depósito";
+  if (!lojaId) return "Depósito Principal";
   const loja = await Loja.findByPk(lojaId, { attributes: ["nome"], transaction });
   return loja?.nome || "outra loja";
 };

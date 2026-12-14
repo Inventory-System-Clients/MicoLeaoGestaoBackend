@@ -349,6 +349,15 @@ const startServer = async () => {
         await queryInterface.addColumn("lojas", "shopping_id", { type: DataTypes.UUID, allowNull: true });
         console.log("✅ Coluna shopping_id adicionada em lojas!");
       }
+      // Máquina sem loja = Depósito Principal (é o mesmo lugar). Máquina que
+      // tenha sido posta na loja "Depósito Principal" volta a ficar sem loja.
+      const [, maquinasNoDeposito] = await sequelize.query(`
+        UPDATE maquinas SET "lojaId" = NULL,
+               status_operacao = CASE WHEN status_operacao = 'EM_OPERACAO' THEN 'PARADA' ELSE status_operacao END
+         WHERE "lojaId" IN (SELECT id FROM lojas WHERE lower(trim(nome)) IN ('deposito principal', 'depósito principal'))`);
+      if (maquinasNoDeposito?.rowCount) {
+        console.log(`✅ ${maquinasNoDeposito.rowCount} máquina(s) da loja Depósito Principal passaram para o depósito (sem loja)`);
+      }
       // Manutenção para várias pessoas
       const colunasManutencoes = await queryInterface.describeTable("manutencoes");
       if (!colunasManutencoes.destinatariosIds) {

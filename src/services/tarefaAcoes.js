@@ -160,12 +160,12 @@ export const ACOES_TAREFA = {
       const destino = lojaDestinoId ? await Loja.findByPk(lojaDestinoId) : null;
       if (lojaDestinoId && !destino) throw erroTarefa(400, "Loja de destino não encontrada.");
       if ((maquina.lojaId || null) === (destino?.id || null)) {
-        throw erroTarefa(400, destino ? "A máquina já está nessa loja." : "A máquina já está no depósito.");
+        throw erroTarefa(400, destino ? "A máquina já está nessa loja." : "A máquina já está no Depósito Principal.");
       }
       return {
         dados: { maquinaId: maquina.id, lojaDestinoId: destino?.id || null },
         lojaId: maquina.lojaId || destino?.id || null,
-        titulo: `Transferir máquina ${nomeMaquina(maquina)} para ${destino ? destino.nome : "o depósito"}`,
+        titulo: `Transferir máquina ${nomeMaquina(maquina)} para ${destino ? destino.nome : "o Depósito Principal"}`,
       };
     },
     async executar(tarefa, { executor }) {
@@ -177,7 +177,7 @@ export const ACOES_TAREFA = {
         usuarioId: executor.id,
       });
       return {
-        mensagem: `Máquina ${maquina.codigo} transferida para ${maquina.loja?.nome || "o depósito"}.`,
+        mensagem: `Máquina ${maquina.codigo} transferida para ${maquina.loja?.nome || "o Depósito Principal"}.`,
         transferenciaId: transferencia.id,
       };
     },
@@ -205,7 +205,7 @@ export const ACOES_TAREFA = {
       const maquina = await buscarMaquina(tarefa.dados.maquinaId);
       const { statusOperacao } = tarefa.dados;
       if (statusOperacao === "EM_OPERACAO" && !maquina.lojaId) {
-        throw erroTarefa(400, "A máquina está no depósito: transfira para uma loja antes de ligar.");
+        throw erroTarefa(400, "A máquina está no Depósito Principal: transfira para uma loja antes de ligar.");
       }
       const anterior = maquina.statusOperacao;
       await maquina.update({

@@ -13,6 +13,15 @@ import { sincronizarProjetosDaMaquina } from "../services/projetoLojaMaquinas.js
 
 const normalizarLojaId = (lojaId) => (lojaId ? lojaId : null);
 
+// Máquina sem loja = Depósito Principal. Se escolherem a loja "Depósito
+// Principal" (que guarda o estoque de prêmios), é o mesmo lugar: grava sem loja.
+const NOMES_DEPOSITO_PRINCIPAL = ["deposito principal", "depósito principal"];
+const lojaDaMaquina = async (lojaId, transaction) => {
+  if (!lojaId) return null;
+  const loja = await Loja.findByPk(lojaId, { attributes: ["id", "nome"], transaction });
+  return loja && NOMES_DEPOSITO_PRINCIPAL.includes(String(loja.nome || "").trim().toLowerCase()) ? null : lojaId;
+};
+
 // Máquina com mais de um produto: lista [{ produtoId, padrao }] sem repetidos.
 // Padrão é opcional (inteiro >= 0 ou null). Lista vazia = um produto só.
 const normalizarProdutosDaMaquina = (lista) => {
@@ -262,7 +271,7 @@ export const criarMaquina = async (req, res) => {
 
     const { erro: erroNovaAvulsa, shopping: shoppingAvulsa } = await validarNovaAvulsa(novaAvulsa);
     if (erroNovaAvulsa) return res.status(400).json({ error: erroNovaAvulsa });
-    let lojaNormalizada = shoppingAvulsa ? null : normalizarLojaId(lojaId);
+    let lojaNormalizada = shoppingAvulsa ? null : await lojaDaMaquina(normalizarLojaId(lojaId));
     const erroAvulsa = await erroAvulsaOcupada(lojaNormalizada, null);
     if (erroAvulsa) return res.status(400).json({ error: erroAvulsa });
     const statusFinal = normalizarStatusOperacao({
@@ -420,7 +429,7 @@ export const atualizarMaquina = async (req, res) => {
     if (erroNovaAvulsa) return res.status(400).json({ error: erroNovaAvulsa });
     let lojaNormalizada = shoppingAvulsa
       ? null
-      : lojaId !== undefined ? normalizarLojaId(lojaId) : maquina.lojaId;
+      : lojaId !== undefined ? await lojaDaMaquina(normalizarLojaId(lojaId)) : maquina.lojaId;
     if (lojaNormalizada !== maquina.lojaId) {
       const erroAvulsa = await erroAvulsaOcupada(lojaNormalizada, maquina.id);
       if (erroAvulsa) return res.status(400).json({ error: erroAvulsa });
@@ -668,11 +677,11 @@ export const executarTransferenciaMaquina = async ({
     throw erroDeTransferencia(400, "Informe a data da transferência");
   }
 
+  const lojaDestinoNormalizada = await lojaDaMaquina(lojaDestinoId || null);
   const transaction = await sequelize.transaction();
   let transferencia;
   let maquina;
   let lojaOrigemId;
-  const lojaDestinoNormalizada = lojaDestinoId || null;
 
   try {
     maquina = await Maquina.findByPk(maquinaId, { transaction });
