@@ -6,6 +6,7 @@ import {
   Produto,
   TransferenciaMaquina,
   Usuario,
+  Shopping,
 } from "../models/index.js";
 import { sequelize } from "../database/connection.js";
 import { sincronizarProjetosDaMaquina } from "../services/projetoLojaMaquinas.js";
@@ -66,6 +67,31 @@ const erroAvulsaOcupada = async (lojaId, maquinaId, transaction) => {
     ? `"${loja.nome}" é máquina avulsa e já tem a máquina ${outra.codigo}. Avulsa tem uma máquina só.`
     : null;
 };
+
+// Cadastro da máquina com "Virar máquina avulsa": cria o ponto (Loja tipo
+// AVULSA) no shopping escolhido. Valida antes; cria só na hora de gravar.
+const validarNovaAvulsa = async (novaAvulsa) => {
+  if (!novaAvulsa) return { erro: null, shopping: null };
+  const shoppingId = String(novaAvulsa.shoppingId || "").trim();
+  if (!shoppingId) return { erro: "Máquina avulsa precisa estar dentro de um shopping. Escolha o shopping." };
+  const shopping = await Shopping.findByPk(shoppingId, { attributes: ["id", "nome", "endereco", "cidade", "estado", "ativo"] });
+  if (!shopping) return { erro: "Shopping não encontrado" };
+  return { erro: null, shopping };
+};
+
+const criarPontoAvulso = (shopping, nome, codigoMaquina) =>
+  Loja.create({
+    nome: String(nome || "").trim().slice(0, 100) || `Avulsa ${codigoMaquina}`.slice(0, 100),
+    tipo: "AVULSA",
+    shoppingId: shopping.id,
+    endereco: shopping.endereco || null,
+    cidade: shopping.cidade || null,
+    estado: shopping.estado || null,
+    statusOperacao: "ATIVA",
+    ativo: true,
+    diasAvisoContrato: 60,
+    valorFichaPadrao: 2.5,
+  });
 
 const normalizarDatasAuditoria = (datas) => {
   if (!Array.isArray(datas)) return [];
@@ -221,6 +247,7 @@ export const criarMaquina = async (req, res) => {
       entregaPremio,
       produtosDaMaquina,
       produtoId,
+      novaAvulsa,
     } = req.body;
 
     if (!codigo) {
@@ -233,11 +260,13 @@ export const criarMaquina = async (req, res) => {
       return res.status(400).json({ error: "Código de máquina já existe" });
     }
 
-    const lojaNormalizada = normalizarLojaId(lojaId);
+    const { erro: erroNovaAvulsa, shopping: shoppingAvulsa } = await validarNovaAvulsa(novaAvulsa);
+    if (erroNovaAvulsa) return res.status(400).json({ error: erroNovaAvulsa });
+    let lojaNormalizada = shoppingAvulsa ? null : normalizarLojaId(lojaId);
     const erroAvulsa = await erroAvulsaOcupada(lojaNormalizada, null);
     if (erroAvulsa) return res.status(400).json({ error: erroAvulsa });
     const statusFinal = normalizarStatusOperacao({
-      lojaId: lojaNormalizada,
+      lojaId: shoppingAvulsa ? "avulsa-nova" : lojaNormalizada,
       statusOperacao,
     });
 
@@ -282,6 +311,10 @@ export const criarMaquina = async (req, res) => {
       nome: camposGeradora.nome,
       comPremio,
     });
+    const pontoAvulso = shoppingAvulsa
+      ? await criarPontoAvulso(shoppingAvulsa, novaAvulsa.nome, codigo)
+      : null;
+    if (pontoAvulso) lojaNormalizada = pontoAvulso.id;
     const maquina = await Maquina.create({
       codigo,
       nome: produtoDaMaquina.nome,
@@ -315,6 +348,10 @@ export const criarMaquina = async (req, res) => {
       datasAuditoria: normalizarDatasAuditoria(datasAuditoria),
       auditoria: Boolean(auditoria),
       entregaPremio: entregaPremio === undefined ? true : Boolean(entregaPremio),
+    }).catch(async (erro) => {
+      // Não deixa ponto avulso vazio para trás se a máquina não foi gravada
+      if (pontoAvulso) await pontoAvulso.destroy().catch(() => {});
+      throw erro;
     });
 
     // Máquina já nasceu numa loja: registra nos projetos abertos dela
@@ -368,6 +405,7 @@ export const atualizarMaquina = async (req, res) => {
       entregaPremio,
       produtosDaMaquina,
       produtoId,
+      novaAvulsa,
     } = req.body;
 
     // Verificar se novo código já existe em outra máquina
@@ -378,14 +416,17 @@ export const atualizarMaquina = async (req, res) => {
       }
     }
 
-    const lojaNormalizada =
-      lojaId !== undefined ? normalizarLojaId(lojaId) : maquina.lojaId;
+    const { erro: erroNovaAvulsa, shopping: shoppingAvulsa } = await validarNovaAvulsa(novaAvulsa);
+    if (erroNovaAvulsa) return res.status(400).json({ error: erroNovaAvulsa });
+    let lojaNormalizada = shoppingAvulsa
+      ? null
+      : lojaId !== undefined ? normalizarLojaId(lojaId) : maquina.lojaId;
     if (lojaNormalizada !== maquina.lojaId) {
       const erroAvulsa = await erroAvulsaOcupada(lojaNormalizada, maquina.id);
       if (erroAvulsa) return res.status(400).json({ error: erroAvulsa });
     }
     const statusFinal = normalizarStatusOperacao({
-      lojaId: lojaNormalizada,
+      lojaId: shoppingAvulsa ? "avulsa-nova" : lojaNormalizada,
       statusOperacao: statusOperacao ?? maquina.statusOperacao,
     });
 
@@ -448,6 +489,10 @@ export const atualizarMaquina = async (req, res) => {
       nome: camposGeradora.nome,
       comPremio,
     });
+    const pontoAvulso = shoppingAvulsa
+      ? await criarPontoAvulso(shoppingAvulsa, novaAvulsa.nome, codigo ?? maquina.codigo)
+      : null;
+    if (pontoAvulso) lojaNormalizada = pontoAvulso.id;
     await maquina.update({
       codigo: codigo ?? maquina.codigo,
       nome: produtoDaMaquina.nome,
@@ -488,6 +533,9 @@ export const atualizarMaquina = async (req, res) => {
       auditoria: auditoria !== undefined ? Boolean(auditoria) : maquina.auditoria,
       entregaPremio:
         entregaPremio !== undefined ? Boolean(entregaPremio) : maquina.entregaPremio,
+    }).catch(async (erro) => {
+      if (pontoAvulso) await pontoAvulso.destroy().catch(() => {});
+      throw erro;
     });
 
     // Trocou de loja pelo cadastro: registra nos projetos abertos
