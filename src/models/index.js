@@ -36,6 +36,8 @@ import InsumoCompra from "./InsumoCompra.js";
 import InsumoConsumo from "./InsumoConsumo.js";
 import PedidoPelucia from "./PedidoPelucia.js";
 import ReceitaInsumo from "./ReceitaInsumo.js";
+import ComposicaoProduto from "./ComposicaoProduto.js";
+import MontagemProduto from "./MontagemProduto.js";
 import Peca from "./Peca.js";
 import EstoquePecaFuncionario from "./EstoquePecaFuncionario.js";
 import MovimentacaoPeca from "./MovimentacaoPeca.js";
@@ -556,6 +558,13 @@ ReceitaInsumo.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
 Insumo.hasMany(ReceitaInsumo, { foreignKey: "insumoId", as: "receitas" });
 ReceitaInsumo.belongsTo(Insumo, { foreignKey: "insumoId", as: "insumo" });
 
+// Produto montado com outros produtos (Depósito Principal)
+Produto.hasMany(ComposicaoProduto, { foreignKey: "produtoId", as: "composicao" });
+ComposicaoProduto.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
+ComposicaoProduto.belongsTo(Produto, { foreignKey: "componenteId", as: "componente" });
+MontagemProduto.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
+MontagemProduto.belongsTo(Usuario, { foreignKey: "usuarioId", as: "usuario" });
+
 Produto.hasMany(PedidoPelucia, {
   foreignKey: "produtoId",
   as: "pedidosPelucia",
@@ -933,6 +942,8 @@ export {
   InsumoCompra,
   InsumoConsumo,
   ReceitaInsumo,
+  ComposicaoProduto,
+  MontagemProduto,
   PedidoPelucia,
   Peca,
   EstoquePecaFuncionario,

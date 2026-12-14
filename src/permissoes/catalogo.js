@@ -1112,6 +1112,40 @@ export const CATALOGO = [
     ],
   },
   {
+    area: "depositoPrincipal",
+    nome: "Depósito Principal",
+    acoes: [
+      {
+        chave: "depositoPrincipal.ver",
+        nome: "Ver o Depósito Principal (máquinas, prêmios, insumos, peças e montagens)",
+        rotas: [
+          "GET /api/deposito-principal/resumo",
+          "GET /api/deposito-principal/composicoes",
+          "GET /api/deposito-principal/montagens",
+        ],
+        telas: ["/deposito-principal"],
+      },
+      {
+        chave: "depositoPrincipal.composicao",
+        nome: "Dizer de quais produtos um produto montado é feito",
+        rotas: ["PUT /api/deposito-principal/composicoes/:produtoId"],
+        requer: ["depositoPrincipal.ver"],
+      },
+      {
+        chave: "depositoPrincipal.montar",
+        nome: "Montar produto (tira os componentes do depósito e soma o custo)",
+        rotas: ["POST /api/deposito-principal/montagens"],
+        requer: ["depositoPrincipal.ver"],
+      },
+      {
+        chave: "depositoPrincipal.excluirMontagem",
+        nome: "Excluir montagem (desfaz: componentes voltam ao depósito)",
+        rotas: ["DELETE /api/deposito-principal/montagens/:id"],
+        requer: ["depositoPrincipal.ver"],
+      },
+    ],
+  },
+  {
     area: "pecas",
     nome: "Peças",
     acoes: [

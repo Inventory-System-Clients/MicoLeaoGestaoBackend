@@ -97,6 +97,15 @@ export const PERMISSOES_NOVAS = [
     todos: ["solicitacoes.pedir"],
     acoes: { "financeiro.solicitacoes": ["FINANCEIRO"] },
   },
+  {
+    id: "2026-12-14-deposito-principal",
+    // Tela Depósito Principal: quem cuida de estoque (mesmos da Fabricação)
+    acoes: Object.fromEntries(
+      ["depositoPrincipal.ver", "depositoPrincipal.composicao", "depositoPrincipal.montar", "depositoPrincipal.excluirMontagem"].map(
+        (chave) => [chave, ["FUNCIONARIO_ESTOQUE", "FUNCIONARIO_CADASTRO"]],
+      ),
+    ),
+  },
 ];
 
 const aplicarPermissoesNovas = async () => {
