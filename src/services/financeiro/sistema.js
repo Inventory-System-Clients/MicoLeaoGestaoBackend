@@ -40,6 +40,7 @@ import { consolidarGastosFixosPorNome, gastoVigenteNoMes, normalizarNomeGasto } 
 import { buscarHistoricoCustoProduto, calcularCustoMedioProdutos, custoUnitarioNaData } from "../custoProdutoService.js";
 import { cotacaoNaData, buscarHistoricoCotacao } from "../cotacaoService.js";
 import { dinheiro } from "./titulos.js";
+import { FinSistemaExcluido } from "../../models/financeiro.js";
 
 export const FONTES = {
   REGISTRO_DINHEIRO: { nome: "Registro de dinheiro (receita das máquinas)", link: "/registrar-dinheiro" },
@@ -103,19 +104,29 @@ const dentro = (dia, inicio, fim) => dia && dia >= inicio && dia <= fim;
 
 // ---------------------------------------------------------------- fontes
 
+// Só as colunas usadas, em objetos simples (raw): com anos de registros, o
+// findAll completo (todas as colunas, instâncias do Sequelize) levava segundos.
+const COLUNAS_REGISTRO = ["id", "lojaId", "maquinaId", "inicio", "fim", "valorDinheiro", "valorCartaoPix", "valorCartaoPixLiquido", "taxaDeCartao", "valorBlink", "blinkNoTotal"];
 const registrosDeDinheiro = async (inicio, fim) => {
+  const where = { fim: { [Op.between]: [inicioDoDiaBrt(inicio), fimDoDiaBrt(fim)] } };
   const registros = await RegistroDinheiro.findAll({
-    where: { fim: { [Op.between]: [inicioDoDiaBrt(inicio), fimDoDiaBrt(fim)] } },
+    where,
+    attributes: COLUNAS_REGISTRO,
     include: [
       { model: Loja, as: "loja", attributes: ["id", "nome"], required: false },
       { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome"], required: false },
     ],
+    raw: true,
+    nest: true,
   }).catch(async () =>
     // Sem as associações com alias, busca sem include
-    RegistroDinheiro.findAll({ where: { fim: { [Op.between]: [inicioDoDiaBrt(inicio), fimDoDiaBrt(fim)] } } }),
+    RegistroDinheiro.findAll({ where, attributes: COLUNAS_REGISTRO, raw: true }),
   );
   const lista = [];
   for (const r of registros) {
+    // raw + nest: associação vazia vem como { id: null, ... }
+    if (r.maquina && !r.maquina.id) r.maquina = null;
+    if (r.loja && !r.loja.id) r.loja = null;
     const dia = diaBrt(r.fim);
     const onde = r.maquina ? `${r.loja?.nome || "Loja"} · máquina ${r.maquina.codigo}` : r.loja?.nome || "Loja";
     const periodo = `${diaBrt(r.inicio)?.split("-").reverse().join("/")} a ${dia.split("-").reverse().join("/")}`;
@@ -477,6 +488,11 @@ export const lancamentosDoSistema = async ({ inicio, fim, config = {}, fontes, l
   );
   let lista = resultados.flat();
   if (lojaId) lista = lista.filter((i) => i.lojaId === lojaId);
+  // Excluídos pelo financeiro não contam em lugar nenhum (voltam pela lixeira)
+  if (lista.length) {
+    const excluidos = new Set((await FinSistemaExcluido.findAll({ attributes: ["chave"] })).map((e) => e.chave));
+    if (excluidos.size) lista = lista.filter((i) => !excluidos.has(i.chave));
+  }
 
   // Itens já trazidos para o financeiro (viraram título)
   const chaves = lista.map((i) => i.chave);

@@ -63,6 +63,7 @@ import {
   FinExtratoItem,
   FinAuditoria,
   FinConfig,
+  FinSistemaExcluido,
 } from "./financeiro.js";
 import TransferenciaMaquina from "./TransferenciaMaquina.js";
 import SolicitacaoFinanceira from "./SolicitacaoFinanceira.js";
@@ -960,6 +961,7 @@ export {
   FinExtratoItem,
   FinAuditoria,
   FinConfig,
+  FinSistemaExcluido,
   TransferenciaMaquina,
   SugestaoCompra,
   SugestaoCompraItem,

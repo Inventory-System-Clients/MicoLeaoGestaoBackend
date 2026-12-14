@@ -62,6 +62,12 @@ const somarDias = (dia, n) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+// HH:MM em Brasília (UTC-3, sem horário de verão). toLocaleTimeString com
+// fuso é muito lento em dezenas de milhares de linhas.
+const horaBrt = (valor) => {
+  const d = new Date(new Date(valor).getTime() - 3 * 3600 * 1000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
 const diasEntre = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86400000);
 const num = (v) => {
   const n = Number(v);
@@ -201,12 +207,22 @@ export const lerFiltros = async (query = {}) => {
     usuarioId,
     lojaIds,
     cad,
+    memo: new Map(),
     lojaPassa: (id) => !lojaIds || lojaIds.has(id),
     maquinaPassa: (m) => Boolean(m) && (!maquinaId || m.id === maquinaId) && (!lojaIds || lojaIds.has(m.lojaId)),
   };
 };
 
 // Mesmo filtro, período anterior de mesmo tamanho (para comparar)
+// Mesmo cálculo pedido mais de uma vez na mesma consulta (Resumo, Lojas e
+// Máquinas usam movimentações e financeiro): calcula uma vez só.
+const lembrar = (f, chave, calcular) => {
+  if (!f.memo) return calcular();
+  const k = `${chave}|${f.inicio}|${f.fim}`;
+  if (!f.memo.has(k)) f.memo.set(k, calcular());
+  return f.memo.get(k);
+};
+
 const periodoAnterior = (f) => {
   const dias = diasEntre(f.inicio, f.fim) + 1;
   return { ...f, inicio: somarDias(f.inicio, -dias), fim: somarDias(f.inicio, -1) };
@@ -243,7 +259,7 @@ const nomeOrigem = (origem) => {
   return FONTES[fonte]?.nome || fonte || "Outro";
 };
 
-const financeiro = async (f, { leve = false } = {}) => {
+const calcularFinanceiro = async (f, leve) => {
   const [cats, config] = await Promise.all([carregarCategorias(), lerConfig()]);
   const todos = await lancamentosDeCompetencia({ inicio: f.inicio, fim: f.fim, incluirSistema: true, cats, config });
   const comGrupo = todos.filter((l) => l.categoria?.grupoDre);
@@ -477,6 +493,8 @@ const financeiro = async (f, { leve = false } = {}) => {
   };
 };
 
+const financeiro = (f, { leve = false } = {}) => lembrar(f, leve ? "fin-leve" : "fin", () => calcularFinanceiro(f, leve));
+
 // ---------------------------------------------------------------- movimentações
 
 const buscarMovimentacoes = async (f) => {
@@ -515,14 +533,14 @@ const buscarMovimentacoes = async (f) => {
 
 const DIAS_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-const movimentacoes = async (f, { leve = false } = {}) => {
+const calcularMovimentacoes = async (f, leve) => {
   const lista = (await buscarMovimentacoes(f)).map((m) => {
     const maquina = f.cad.maquinaPor.get(m.maquinaId);
     const dia = diaBrt(m.dataColeta);
     return {
       id: m.id,
       dia,
-      hora: new Date(m.dataColeta).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }),
+      hora: horaBrt(m.dataColeta),
       maquinaId: m.maquinaId,
       maquina: maquina ? `${maquina.codigo}${maquina.nome ? ` · ${maquina.nome}` : ""}` : "Máquina removida",
       lojaId: maquina?.lojaId || null,
@@ -591,6 +609,10 @@ const movimentacoes = async (f, { leve = false } = {}) => {
     lista,
   };
 };
+
+// Sempre a versão completa (as agregações extras são baratas); quem pede
+// "leve" só usa uma parte.
+const movimentacoes = (f) => lembrar(f, "mov", () => calcularMovimentacoes(f, false));
 
 // ---------------------------------------------------------------- máquinas
 
@@ -748,7 +770,7 @@ const premios = async (f) => {
       custo: saiu * custoUnitarioNaData(historico, medio, l.produtoId, data || fimDoDia(f.fim)),
     };
   });
-  const lista = agrupar(
+  const listaBruta = agrupar(
     itens,
     (i) => i.produtoId,
     (i) => {
@@ -756,12 +778,22 @@ const premios = async (f) => {
       return { produtoId: i.produtoId, emoji: p.emoji || "🎁", codigo: p.codigo || "—", premio: p.nome || "Prêmio removido", categoria: p.categoria || "Sem categoria" };
     },
     ["sairam", "abastecidas", "retiradas", "custo"],
-  ).map((p) => ({
+  );
+  // Máquinas e lojas onde cada prêmio saiu (uma passada só)
+  const ondeSaiu = new Map();
+  for (const i of itens) {
+    if (i.sairam <= 0) continue;
+    if (!ondeSaiu.has(i.produtoId)) ondeSaiu.set(i.produtoId, { maquinas: new Set(), lojas: new Set() });
+    const o = ondeSaiu.get(i.produtoId);
+    o.maquinas.add(i.maquinaId);
+    o.lojas.add(i.lojaId);
+  }
+  const lista = listaBruta.map((p) => ({
     ...p,
     custo: r2(p.custo),
     custoMedio: p.sairam ? r2(p.custo / p.sairam) : null,
-    maquinas: new Set(itens.filter((i) => i.produtoId === p.produtoId && i.sairam > 0).map((i) => i.maquinaId)).size,
-    lojas: new Set(itens.filter((i) => i.produtoId === p.produtoId && i.sairam > 0).map((i) => i.lojaId)).size,
+    maquinas: ondeSaiu.get(p.produtoId)?.maquinas.size || 0,
+    lojas: ondeSaiu.get(p.produtoId)?.lojas.size || 0,
   }));
   const totais = {
     sairam: soma(lista, "sairam"),
@@ -1405,9 +1437,75 @@ const GERADORES = {
   operacao,
 };
 
-export const gerarSecao = async (secao, query) => {
+// Listas linha a linha que crescem com o tempo: na tela vão só as mais
+// recentes (LIMITE_LISTA); "completo=1" (Carregar todas / Excel "Tudo") traz
+// tudo. Os totais da lista cortada são somados aqui, sobre a lista inteira.
+export const LIMITE_LISTA = 1000;
+const LISTAS_LONGAS = {
+  financeiro: ["lancamentos"],
+  movimentacoes: ["lista"],
+  estoque: ["movimentos"],
+  manutencao: ["lista"],
+  compras: ["lista", "itens"],
+  operacao: ["malotes", "tarefas", "envios"],
+};
+const cortarListas = (secao, dados, completo) => {
+  const cortes = {};
+  for (const chave of LISTAS_LONGAS[secao] || []) {
+    const lista = dados[chave];
+    if (!Array.isArray(lista) || completo || lista.length <= LIMITE_LISTA) continue;
+    const somas = {};
+    for (const linha of lista) {
+      for (const [k, v] of Object.entries(linha)) if (typeof v === "number") somas[k] = (somas[k] || 0) + v;
+    }
+    for (const k of Object.keys(somas)) somas[k] = Number(somas[k].toFixed(2));
+    cortes[chave] = { total: lista.length, mostrando: LIMITE_LISTA, somas };
+    dados[chave] = lista.slice(0, LIMITE_LISTA);
+  }
+  return cortes;
+};
+
+const montarSecao = async (secao, query) => {
   const f = await lerFiltros(query);
   const dados = await GERADORES[secao](f);
-  const { cad: _cad, lojaPassa: _lp, maquinaPassa: _mp, lojaIds, ...filtros } = f;
-  return { secao, filtros: { ...filtros, lojas: lojaIds ? lojaIds.size : null }, geradoEm: new Date().toISOString(), ...dados };
+  const cortes = cortarListas(secao, dados, query.completo === "1" || query.completo === 1 || query.completo === true);
+  const { cad: _cad, memo: _memo, lojaPassa: _lp, maquinaPassa: _mp, lojaIds, ...filtros } = f;
+  return { secao, filtros: { ...filtros, lojas: lojaIds ? lojaIds.size : null }, geradoEm: new Date().toISOString(), cortes, ...dados };
 };
+
+// Memória curta no servidor: o mesmo relatório (seção + filtros) pedido de
+// novo em até 3 minutos não é recalculado, e pedidos iguais ao mesmo tempo
+// esperam o mesmo cálculo. "atualizar=1" (botão Atualizar) ignora a memória.
+// O "completo" não fica guardado (pode ser grande).
+const MEMORIA_MS = 3 * 60 * 1000;
+const MEMORIA_MAX = 40;
+const memoria = new Map(); // chave -> { quando, promessa }
+
+const chaveMemoria = (secao, query) => {
+  const { atualizar: _a, ...resto } = query || {};
+  const limpo = Object.keys(resto)
+    .filter((k) => resto[k] !== undefined && resto[k] !== "")
+    .sort()
+    .map((k) => `${k}=${resto[k]}`);
+  // "hoje" entra na chave: o período padrão muda à meia-noite
+  return `${secao}|${hojeBrt()}|${limpo.join("&")}`;
+};
+
+export const gerarSecao = async (secao, query = {}) => {
+  const completo = query.completo === "1" || query.completo === 1 || query.completo === true;
+  if (completo) return montarSecao(secao, query);
+  const chave = chaveMemoria(secao, query);
+  const agora = Date.now();
+  const guardado = memoria.get(chave);
+  if (guardado && query.atualizar !== "1" && agora - guardado.quando < MEMORIA_MS) return guardado.promessa;
+  const promessa = montarSecao(secao, query);
+  memoria.set(chave, { quando: agora, promessa });
+  promessa.catch(() => memoria.get(chave)?.promessa === promessa && memoria.delete(chave));
+  // Tira o que venceu e, se passar do limite, o mais antigo
+  for (const [k, v] of memoria) if (agora - v.quando >= MEMORIA_MS) memoria.delete(k);
+  while (memoria.size > MEMORIA_MAX) memoria.delete(memoria.keys().next().value);
+  return promessa;
+};
+
+// Para testes / quando dados mudam em massa
+export const limparMemoriaRelatorios = () => memoria.clear();

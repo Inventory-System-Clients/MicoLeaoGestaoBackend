@@ -261,6 +261,21 @@ export const FinAuditoria = sequelize.define(
 );
 
 // Configurações do financeiro (linha única id 1)
+// Itens do sistema Mico Leão que o financeiro excluiu (não entram na DRE,
+// no fluxo nem na lista "Do sistema"). Restaurar = apagar a linha.
+export const FinSistemaExcluido = sequelize.define(
+  "FinSistemaExcluido",
+  {
+    id: uuid,
+    chave: { type: DataTypes.STRING(160), allowNull: false, unique: true, comment: "FONTE:id do item" },
+    descricao: { type: DataTypes.STRING(250), allowNull: true },
+    valor: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+    data: { type: DataTypes.DATEONLY, allowNull: true },
+    usuarioId: { type: DataTypes.UUID, allowNull: true, field: "usuario_id" },
+  },
+  { tableName: "fin_sistema_excluidos", timestamps: true, createdAt: "created_at", updatedAt: "updated_at" },
+);
+
 export const FinConfig = sequelize.define(
   "FinConfig",
   {

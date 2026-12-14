@@ -21,6 +21,7 @@ import {
   FinLote,
   FinMovimento,
   FinRateio,
+  FinSistemaExcluido,
 } from "../models/financeiro.js";
 import { auditar, camposAlterados, fotoDe } from "../services/financeiro/auditoria.js";
 import {
@@ -798,6 +799,17 @@ export const ignorarItem = emTransacao("ignorar item", async (req, transaction) 
   return item;
 });
 
+/** Apaga um item importado do extrato (ex.: importou o arquivo errado). Volta pela lixeira. */
+export const excluirItemExtrato = emTransacao("excluir item do extrato", async (req, transaction) => {
+  const item = await FinExtratoItem.findByPk(req.params.id, { transaction });
+  if (!item) throw erro(404, "Item não encontrado.");
+  if (item.status === "CONCILIADO") throw erro(400, "Desfaça a conciliação antes de excluir.");
+  const antes = fotoDe(item);
+  await item.destroy({ transaction });
+  await auditar({ req, transaction, entidade: "extrato_item", entidadeId: item.id, acao: "DELETE", antes, descricao: `Item do extrato excluído: ${item.descricao || ""} (${Number(item.valor).toFixed(2)})` });
+  return { ok: true };
+});
+
 /** Item do extrato sem par no sistema vira um lançamento (ex.: tarifa) já conciliado. */
 export const criarDoExtrato = emTransacao("lançar do extrato", async (req, transaction) => {
   const item = await FinExtratoItem.findByPk(req.params.id, { transaction });
@@ -914,6 +926,27 @@ export const trazerDoSistema = emTransacao("trazer do sistema", async (req, tran
   return { criados };
 });
 
+/**
+ * Exclui itens do sistema do financeiro: deixam de contar na DRE, no fluxo e
+ * na lista. O registro de origem (compra, gasto...) não é apagado. Volta pela lixeira.
+ */
+export const excluirDoSistema = emTransacao("excluir do sistema", async (req, transaction) => {
+  const { chaves, inicio, fim } = req.body;
+  if (!Array.isArray(chaves) || !chaves.length) throw erro(400, "Escolha os itens.");
+  const itens = await lancamentosDoSistema({ inicio: validarData(inicio, "o início"), fim: validarData(fim, "o fim"), config: { fontes: {} } });
+  const porChave = new Map(itens.map((i) => [i.chave, i]));
+  let excluidos = 0;
+  for (const chave of chaves) {
+    const i = porChave.get(chave);
+    if (!i) continue;
+    if (i.noFinanceiro) throw erro(400, `"${i.descricao}" já foi trazido para o financeiro: exclua o título em Contas a pagar/receber.`);
+    const reg = await FinSistemaExcluido.create({ chave, descricao: String(i.descricao || "").slice(0, 250), valor: i.valor, data: i.data, usuarioId: req.usuario.id }, { transaction });
+    await auditar({ req, transaction, entidade: "sistema_item", entidadeId: reg.id, acao: "DELETE", antes: { ...i, fonteNome: FONTES[i.fonte]?.nome }, descricao: `Excluído do financeiro (${FONTES[i.fonte]?.nome || i.fonte}): ${i.descricao} · ${Number(i.valor).toFixed(2)}` });
+    excluidos += 1;
+  }
+  return { excluidos };
+});
+
 // ---------------------------------------------------------------- relatórios
 
 export const relatorioDre = leitura("montar a DRE", async (req) => {
@@ -992,12 +1025,15 @@ const MODELOS_RESTAURAVEIS = {
   centro_custo: FinCentroCusto,
   pessoa: Fornecedor,
   movimento: FinMovimento,
+  extrato_item: FinExtratoItem,
 };
 
 const existeAtualmente = async (evento) => {
   if (evento.entidade === "titulo") return Boolean(await ContaPagar.findByPk(evento.entidadeId));
   if (evento.entidade === "baixa") return Boolean(await FinBaixa.findByPk(evento.entidadeId));
   if (evento.entidade === "transferencia") return (await FinMovimento.count({ where: { transferenciaId: evento.entidadeId } })) > 0;
+  // item do sistema "existe" enquanto NÃO estiver na lista de excluídos
+  if (evento.entidade === "sistema_item") return !(await FinSistemaExcluido.findByPk(evento.entidadeId));
   const model = MODELOS_RESTAURAVEIS[evento.entidade];
   return model ? Boolean(await model.findByPk(evento.entidadeId)) : true;
 };
@@ -1049,6 +1085,8 @@ export const restaurar = emTransacao("restaurar", async (req, transaction) => {
     await FinBaixa.create(limparFoto(foto), { transaction });
     if (foto.movimento) await FinMovimento.create({ ...foto.movimento, conciliado: false, conciliadoEm: null, extratoItemId: null }, { transaction });
     await recalcularTitulo(foto.contaPagarId, transaction);
+  } else if (evento.entidade === "sistema_item") {
+    await FinSistemaExcluido.destroy({ where: { id: evento.entidadeId }, transaction });
   } else if (evento.entidade === "transferencia") {
     for (const m of foto.movimentos || []) await FinMovimento.create({ ...m, conciliado: false, conciliadoEm: null, extratoItemId: null }, { transaction });
   } else {

@@ -711,12 +711,14 @@ export const CATALOGO = [
       },
       {
         chave: "financeiro.excluir",
-        nome: "Excluir títulos, lançamentos e transferências (vão para a lixeira com auditoria)",
+        nome: "Excluir títulos, lançamentos, transferências e itens do sistema (vão para a lixeira com auditoria)",
         rotas: [
           "DELETE /api/financeiro/titulos/:id",
           "POST /api/financeiro/titulos/excluir",
           "DELETE /api/financeiro/movimentos/:id",
           "DELETE /api/financeiro/transferencias/:id",
+          "POST /api/financeiro/sistema/excluir",
+          "DELETE /api/financeiro/conciliacao/itens/:id",
         ],
         requer: ["financeiro.ver"],
       },

@@ -64,10 +64,12 @@ router.post("/conciliacao/itens/:id/conciliar", f.conciliarItem);
 router.post("/conciliacao/itens/:id/desconciliar", f.desconciliar);
 router.post("/conciliacao/itens/:id/ignorar", f.ignorarItem);
 router.post("/conciliacao/itens/:id/lancar", f.criarDoExtrato);
+router.delete("/conciliacao/itens/:id", f.excluirItemExtrato);
 
 // O que vem dos outros módulos
 router.get("/sistema", f.verSistema);
 router.post("/sistema/trazer", f.trazerDoSistema);
+router.post("/sistema/excluir", f.excluirDoSistema);
 
 // Relatórios
 router.get("/relatorios/dre", f.relatorioDre);
