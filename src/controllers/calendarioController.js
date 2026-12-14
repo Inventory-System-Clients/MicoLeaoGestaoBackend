@@ -141,7 +141,7 @@ const calendarioController = {
           where: { dataInicio: { [Op.lte]: fim }, dataFim: { [Op.gte]: inicio } },
         }),
         ContaPagar.findAll({
-          where: { vencimento: entre },
+          where: { vencimento: entre, tipo: "PAGAR" },
           attributes: ["id", "descricao", "valor", "valorBrl", "vencimento", "status", "numeroParcela", "totalParcelas"],
         }),
         ExtintorLoja.findAll({

@@ -2,6 +2,8 @@ import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
 import { Compra, ContaPagar, Fornecedor, Usuario } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
+import { criarBaixa, excluirBaixa, saldoDoTitulo } from "../services/financeiro/titulos.js";
+import { FinBaixa, FinConfig } from "../models/financeiro.js";
 
 const STATUS_VALIDOS = ["PENDENTE", "PAGA"];
 const MOEDAS_VALIDAS = ["BRL", "USD"];
@@ -22,7 +24,8 @@ const calcularValorBrl = (valor, moeda, cotacaoDolar) =>
 export const listarContasPagar = async (req, res) => {
   try {
     const { status, fornecedorId, origem, vencimentoInicio, vencimentoFim } = req.query;
-    const where = {};
+    // Contas a receber (Financeiro) não aparecem na tela antiga de contas a pagar
+    const where = { tipo: "PAGAR" };
 
     if (status) {
       const statusLista = status.split(",").filter((s) => STATUS_VALIDOS.includes(s));
@@ -260,6 +263,31 @@ export const atualizarConta = async (req, res) => {
   }
 };
 
+// Pagar pela tela antiga / tarefa: vira uma baixa do saldo em aberto no
+// Financeiro (conta padrão de pagamento das configurações, se houver).
+export const pagarContaPeloSistema = async ({ conta, usuario, pagoEm }) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const cfg = await FinConfig.findByPk(1, { transaction });
+    const dia = new Date(new Date(pagoEm || Date.now()).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    await criarBaixa({
+      req: { usuario },
+      transaction,
+      tituloId: conta.id,
+      dados: {
+        valorPrincipal: saldoDoTitulo(conta),
+        contaId: cfg?.dados?.contaPadraoPagamento || null,
+        dataPagamento: dia,
+        formaPagamento: conta.formaPagamento,
+      },
+    });
+    await transaction.commit();
+  } catch (e) {
+    await transaction.rollback();
+    throw e;
+  }
+};
+
 export const marcarComoPaga = async (req, res) => {
   try {
     const conta = await ContaPagar.findByPk(req.params.id);
@@ -268,15 +296,11 @@ export const marcarComoPaga = async (req, res) => {
       return res.status(404).json({ error: "Conta a pagar não encontrada" });
     }
 
-    if (conta.status !== "PENDENTE") {
+    if (conta.status === "PAGA") {
       return res.status(400).json({ error: "Esta conta já está paga" });
     }
 
-    await conta.update({
-      status: "PAGA",
-      pagoPorId: req.usuario.id,
-      pagoEm: req.body.pagoEm || new Date(),
-    });
+    await pagarContaPeloSistema({ conta, usuario: req.usuario, pagoEm: req.body.pagoEm });
 
     const contaAtualizada = await ContaPagar.findByPk(conta.id, { include: includeConta });
 
@@ -287,18 +311,27 @@ export const marcarComoPaga = async (req, res) => {
   }
 };
 
-// PATCH /contas-pagar/:id/desfazer-pagamento — conta paga volta a pendente
-// (quem pagou e quando somem). Depois dá para editar ou excluir.
+// PATCH /contas-pagar/:id/desfazer-pagamento — conta paga volta a pendente:
+// as baixas são estornadas (com auditoria no Financeiro).
 export const desfazerPagamento = async (req, res) => {
+  const transaction = await sequelize.transaction();
   try {
-    const conta = await ContaPagar.findByPk(req.params.id);
-    if (!conta) return res.status(404).json({ error: "Conta a pagar não encontrada" });
-    if (conta.status !== "PAGA") return res.status(400).json({ error: "Esta conta ainda não foi paga" });
-
-    await conta.update({ status: "PENDENTE", pagoPorId: null, pagoEm: null });
+    const conta = await ContaPagar.findByPk(req.params.id, { transaction });
+    if (!conta) {
+      await transaction.rollback();
+      return res.status(404).json({ error: "Conta a pagar não encontrada" });
+    }
+    if (conta.status === "PENDENTE") {
+      await transaction.rollback();
+      return res.status(400).json({ error: "Esta conta ainda não foi paga" });
+    }
+    const baixas = await FinBaixa.findAll({ where: { contaPagarId: conta.id }, transaction });
+    for (const b of baixas) await excluirBaixa({ req, transaction, baixaId: b.id });
+    await transaction.commit();
     res.locals.entityId = conta.id;
     res.json(await ContaPagar.findByPk(conta.id, { include: includeConta }));
   } catch (error) {
+    await transaction.rollback();
     console.error("Erro ao desfazer pagamento:", error);
     res.status(500).json({ error: "Erro ao desfazer pagamento" });
   }

@@ -256,7 +256,7 @@ export const ACOES_TAREFA = {
     async preparar({ contaPagarId }) {
       const conta = contaPagarId ? await ContaPagar.findByPk(contaPagarId) : null;
       if (!conta) throw erroTarefa(400, "Escolha a conta a pagar.");
-      if (conta.status !== "PENDENTE") throw erroTarefa(400, "Essa conta já está paga.");
+      if (conta.status === "PAGA") throw erroTarefa(400, "Essa conta já está paga.");
       const parcela = conta.totalParcelas > 1 ? ` (${conta.numeroParcela}/${conta.totalParcelas})` : "";
       return {
         dados: { contaPagarId: conta.id },
@@ -267,8 +267,10 @@ export const ACOES_TAREFA = {
     async executar(tarefa, { executor }) {
       const conta = await ContaPagar.findByPk(tarefa.dados.contaPagarId);
       if (!conta) throw erroTarefa(400, "A conta a pagar não existe mais.");
-      if (conta.status !== "PENDENTE") throw erroTarefa(400, "Essa conta já está paga.");
-      await conta.update({ status: "PAGA", pagoPorId: executor.id, pagoEm: new Date() });
+      if (conta.status === "PAGA") throw erroTarefa(400, "Essa conta já está paga.");
+      // Vira baixa no Financeiro (com auditoria e saldo da conta padrão)
+      const { pagarContaPeloSistema } = await import("../controllers/contaPagarController.js");
+      await pagarContaPeloSistema({ conta, usuario: executor });
       return { mensagem: `Conta "${conta.descricao}" marcada como paga.` };
     },
   },

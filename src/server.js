@@ -145,6 +145,16 @@ const startServer = async () => {
     }
     await sequelize.sync();
     console.log("✅ Database sincronizado!");
+    // Financeiro (14/12/2026): colunas novas em contas_pagar/fornecedores,
+    // trava da auditoria e plano de contas padrão. Antes de qualquer consulta.
+    try {
+      const { prepararFinanceiro } = await import("./services/financeiro/esquema.js");
+      await prepararFinanceiro();
+      const { migrarContasPagasAntigas } = await import("./services/financeiro/titulos.js");
+      await migrarContasPagasAntigas(sequelize);
+    } catch (erro) {
+      console.error("Erro ao preparar o Financeiro:", erro);
+    }
     {
       // Trocadora do Blynk ligada à máquina trocadora (tela Blynk). Logo após
       // o sync: qualquer consulta de Maquina já lê essa coluna.

@@ -3,7 +3,7 @@
 // antes (regras de perfil de cada rota + PADRAO_PERFIS_RESTRITOS), então
 // ninguém ganha nem perde acesso. Idempotente: perfil que já existe não muda.
 import { Perfil } from "../models/index.js";
-import { calcularPadroes, LIMITES_PADRAO } from "../permissoes/acessos.js";
+import { calcularPadroes, FINANCEIRO_MODULO, LIMITES_PADRAO } from "../permissoes/acessos.js";
 import { listarRotasDaApi } from "../permissoes/rotasDaApi.js";
 import { recarregarPerfis } from "../permissoes/perfisCache.js";
 
@@ -85,6 +85,11 @@ export const PERMISSOES_NOVAS = [
     // própria: quem já via os alertas continua vendo; o Gerente passa a ver
     acoes: { "alertas.jogadas": ["GERENTE_VENDAS"] },
     quemTem: { "alertas.jogadas": "alertas.ver" },
+  },
+  {
+    id: "2026-12-14-modulo-financeiro",
+    // Módulo Financeiro: o perfil Financeiro entra direto nele
+    acoes: Object.fromEntries(FINANCEIRO_MODULO.map((chave) => [chave, ["FINANCEIRO"]])),
   },
 ];
 

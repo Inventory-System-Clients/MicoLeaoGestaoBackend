@@ -35,6 +35,12 @@ const Fornecedor = sequelize.define(
       allowNull: false,
       defaultValue: true,
     },
+    // Financeiro (14/12/2026): o mesmo cadastro serve para cliente
+    tipoCadastro: { type: DataTypes.STRING(12), allowNull: false, defaultValue: "FORNECEDOR", field: "tipo_cadastro", comment: "FORNECEDOR | CLIENTE | AMBOS" },
+    documento: { type: DataTypes.STRING(20), allowNull: true, comment: "CPF ou CNPJ" },
+    email: { type: DataTypes.STRING(150), allowNull: true },
+    chavePix: { type: DataTypes.STRING(150), allowNull: true, field: "chave_pix" },
+    dadosBancarios: { type: DataTypes.JSONB, allowNull: true, field: "dados_bancarios", comment: "{ banco, agencia, conta, tipo, titular }" },
   },
   {
     tableName: "fornecedores",

@@ -41,6 +41,24 @@ const ESTOQUE_MINHAS_LOJAS = ["estoque.minhasLojas"];
 // A movimentação em passos (Operacional > Movimentação, "visitas.registrar")
 // é de todos os perfis, menos Motorista e Financeiro; nas lojas marcadas no
 // cadastro ou em todas (lojas.todas)
+// Módulo Financeiro (14/12/2026)
+export const FINANCEIRO_MODULO = [
+  "financeiro.ver",
+  "financeiro.lancar",
+  "financeiro.baixar",
+  "financeiro.excluir",
+  "financeiro.conciliar",
+  "financeiro.relatorios",
+  "financeiro.cadastros",
+  "financeiro.auditoria",
+  "contasPagar.ver",
+  "contasPagar.criar",
+  "contasPagar.editar",
+  "contasPagar.pagar",
+  "contasPagar.excluir",
+  "gastosVariaveis.ver",
+  "cotacao.ver",
+];
 export const PADRAO_PERFIS_RESTRITOS = {
   // Rotas: vê as que está e as que passam pelas lojas dela; faz as que está
   // Também cria as próprias rotas (precisa estar nela)
@@ -52,7 +70,8 @@ export const PADRAO_PERFIS_RESTRITOS = {
   ABASTECEDOR: ["ponto.bater", "visitas.registrar", ...ROTAS_PROPRIAS, ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES],
   // Começa só com as metas por loja; os outros acessos vêm depois
   // Malotes: cadastra e acompanha todos (dinheiro é com o Financeiro)
-  FINANCEIRO: ["ponto.bater", "metas.minhas", "metas.gerenciar", ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES, "malotes.gerenciar"],
+  // 14/12/2026: entra direto no módulo Financeiro (tudo dele)
+  FINANCEIRO: ["ponto.bater", "metas.minhas", "metas.gerenciar", ...MANUTENCAO_BASICA, ...TAREFAS, ...ESTOQUE_MINHAS_LOJAS, ...MALOTES, "malotes.gerenciar", ...FINANCEIRO_MODULO],
   // Cria e acompanha as rotas, vê os envios e acompanha as metas por loja.
   // Trabalha em todas as lojas (movimentação e lacre)
   GERENTE_VENDAS: [

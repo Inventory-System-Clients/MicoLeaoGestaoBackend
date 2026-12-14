@@ -50,6 +50,20 @@ import Compra from "./Compra.js";
 import CompraItem from "./CompraItem.js";
 import CompraCustoAdicional from "./CompraCustoAdicional.js";
 import ContaPagar from "./ContaPagar.js";
+import {
+  FinEmpresa,
+  FinConta,
+  FinCategoria,
+  FinCentroCusto,
+  FinRateio,
+  FinLote,
+  FinBaixa,
+  FinMovimento,
+  FinImportacao,
+  FinExtratoItem,
+  FinAuditoria,
+  FinConfig,
+} from "./financeiro.js";
 import TransferenciaMaquina from "./TransferenciaMaquina.js";
 import SugestaoCompra from "./SugestaoCompra.js";
 import SugestaoCompraItem from "./SugestaoCompraItem.js";
@@ -728,6 +742,33 @@ ContaPagar.belongsTo(Fornecedor, { foreignKey: "fornecedorId", as: "fornecedor" 
 ContaPagar.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
 ContaPagar.belongsTo(Usuario, { foreignKey: "pagoPorId", as: "pagoPor" });
 
+// Financeiro (14/12/2026) — ver models/financeiro.js
+const semFk = { constraints: false };
+ContaPagar.belongsTo(FinCategoria, { foreignKey: "categoriaId", as: "categoria", ...semFk });
+ContaPagar.belongsTo(FinCentroCusto, { foreignKey: "centroCustoId", as: "centroCusto", ...semFk });
+ContaPagar.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
+ContaPagar.belongsTo(FinEmpresa, { foreignKey: "empresaId", as: "empresa", ...semFk });
+ContaPagar.belongsTo(FinConta, { foreignKey: "contaPrevistaId", as: "contaPrevista", ...semFk });
+ContaPagar.hasMany(FinRateio, { foreignKey: "contaPagarId", as: "rateios", ...semFk });
+ContaPagar.hasMany(FinBaixa, { foreignKey: "contaPagarId", as: "baixas", ...semFk });
+FinRateio.belongsTo(FinCategoria, { foreignKey: "categoriaId", as: "categoria", ...semFk });
+FinRateio.belongsTo(FinCentroCusto, { foreignKey: "centroCustoId", as: "centroCusto", ...semFk });
+FinRateio.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
+FinBaixa.belongsTo(ContaPagar, { foreignKey: "contaPagarId", as: "titulo", ...semFk });
+FinBaixa.belongsTo(FinConta, { foreignKey: "contaId", as: "conta", ...semFk });
+FinBaixa.belongsTo(FinLote, { foreignKey: "loteId", as: "lote", ...semFk });
+FinBaixa.belongsTo(Usuario, { foreignKey: "usuarioId", as: "usuario", ...semFk });
+FinLote.hasMany(FinBaixa, { foreignKey: "loteId", as: "baixas", ...semFk });
+FinMovimento.belongsTo(FinConta, { foreignKey: "contaId", as: "conta", ...semFk });
+FinMovimento.belongsTo(FinBaixa, { foreignKey: "baixaId", as: "baixa", ...semFk });
+FinMovimento.belongsTo(FinCategoria, { foreignKey: "categoriaId", as: "categoria", ...semFk });
+FinMovimento.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
+FinMovimento.belongsTo(Usuario, { foreignKey: "usuarioId", as: "usuario", ...semFk });
+FinConta.belongsTo(FinEmpresa, { foreignKey: "empresaId", as: "empresa", ...semFk });
+FinConta.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
+FinCategoria.belongsTo(FinCategoria, { foreignKey: "parentId", as: "pai", ...semFk });
+FinExtratoItem.belongsTo(FinMovimento, { foreignKey: "movimentoId", as: "movimento", ...semFk });
+
 SugestaoCompra.hasMany(SugestaoCompraItem, {
   foreignKey: "sugestaoCompraId",
   as: "itens",
@@ -898,6 +939,18 @@ export {
   CompraItem,
   CompraCustoAdicional,
   ContaPagar,
+  FinEmpresa,
+  FinConta,
+  FinCategoria,
+  FinCentroCusto,
+  FinRateio,
+  FinLote,
+  FinBaixa,
+  FinMovimento,
+  FinImportacao,
+  FinExtratoItem,
+  FinAuditoria,
+  FinConfig,
   TransferenciaMaquina,
   SugestaoCompra,
   SugestaoCompraItem,

@@ -79,7 +79,7 @@ const ContaPagar = sequelize.define(
       type: DataTypes.STRING(10),
       allowNull: false,
       defaultValue: "PENDENTE",
-      comment: "PENDENTE | PAGA",
+      comment: "PENDENTE | PARCIAL | PAGA",
     },
     pagoEm: {
       type: DataTypes.DATE,
@@ -108,6 +108,24 @@ const ContaPagar = sequelize.define(
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    // --- Financeiro (14/12/2026): o título serve para pagar E receber ---
+    // Colunas criadas por services/financeiro/esquema.js em bancos antigos.
+    tipo: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "PAGAR", comment: "PAGAR | RECEBER" },
+    empresaId: { type: DataTypes.UUID, allowNull: true, field: "empresa_id" },
+    numeroDocumento: { type: DataTypes.STRING(60), allowNull: true, field: "numero_documento" },
+    dataEmissao: { type: DataTypes.DATEONLY, allowNull: true, field: "data_emissao" },
+    dataCompetencia: { type: DataTypes.DATEONLY, allowNull: true, field: "data_competencia" },
+    categoriaId: { type: DataTypes.UUID, allowNull: true, field: "categoria_id" },
+    centroCustoId: { type: DataTypes.UUID, allowNull: true, field: "centro_custo_id" },
+    lojaId: { type: DataTypes.UUID, allowNull: true, field: "loja_id" },
+    contaPrevistaId: { type: DataTypes.UUID, allowNull: true, field: "conta_prevista_id" },
+    // Soma das baixas (principal), mantida pelo services/financeiro/titulos.js
+    valorBaixado: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0, field: "valor_baixado" },
+    recorrenciaId: { type: DataTypes.UUID, allowNull: true, field: "recorrencia_id" },
+    // Veio de outro módulo (ex.: "GASTO_FIXO" + "lojaId:nome:2026-12")
+    origemSistema: { type: DataTypes.STRING(30), allowNull: true, field: "origem_sistema" },
+    origemId: { type: DataTypes.STRING(80), allowNull: true, field: "origem_id" },
+    codigoBarras: { type: DataTypes.STRING(80), allowNull: true, field: "codigo_barras" },
   },
   {
     tableName: "contas_pagar",

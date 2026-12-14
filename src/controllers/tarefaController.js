@@ -429,7 +429,7 @@ const tarefaController = {
           : [],
         tipos.includes("PAGAR_CONTA")
           ? ContaPagar.findAll({
-              where: { status: "PENDENTE" },
+              where: { status: { [Op.in]: ["PENDENTE", "PARCIAL"] }, tipo: "PAGAR" },
               attributes: ["id", "descricao", "valor", "valorBrl", "vencimento", "numeroParcela", "totalParcelas"],
               order: [["vencimento", "ASC"]],
               limit: 300,
