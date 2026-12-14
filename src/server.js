@@ -358,6 +358,17 @@ const startServer = async () => {
       if (maquinasNoDeposito?.rowCount) {
         console.log(`✅ ${maquinasNoDeposito.rowCount} máquina(s) da loja Depósito Principal passaram para o depósito (sem loja)`);
       }
+      // Produto montado: componente pode ser produto, insumo ou peça
+      const colunasComposicao = await queryInterface.describeTable("composicao_produtos");
+      if (!colunasComposicao.tipo) {
+        await queryInterface.addColumn("composicao_produtos", "tipo", { type: DataTypes.STRING(10), allowNull: false, defaultValue: "PRODUTO" });
+        console.log("✅ Coluna tipo adicionada em composicao_produtos!");
+      }
+      await sequelize.query(`ALTER TABLE composicao_produtos DROP CONSTRAINT IF EXISTS composicao_produtos_componente_id_fkey`);
+      if (String(colunasComposicao.quantidade_por_unidade?.type || "").toUpperCase().includes("INT")) {
+        await sequelize.query(`ALTER TABLE composicao_produtos ALTER COLUMN quantidade_por_unidade TYPE DECIMAL(12,4)`);
+        console.log("✅ composicao_produtos.quantidade_por_unidade agora aceita decimal");
+      }
       // Manutenção para várias pessoas
       const colunasManutencoes = await queryInterface.describeTable("manutencoes");
       if (!colunasManutencoes.destinatariosIds) {

@@ -4,6 +4,7 @@ import {
   ComposicaoProduto,
   EstoqueLoja,
   Insumo,
+  InsumoConsumo,
   Maquina,
   MontagemProduto,
   MovimentacaoEstoqueLoja,
@@ -94,35 +95,73 @@ export const resumoDeposito = async (req, res) => {
   }
 };
 
-const includeComposicao = [
-  { model: Produto, as: "produto", attributes: ATRIBUTOS_PRODUTO },
-  { model: Produto, as: "componente", attributes: ATRIBUTOS_PRODUTO },
-];
+// ---------------------------------------------------------------------------
+// Produto montado: componentes podem ser PRODUTO (estoque de prêmios do
+// Depósito Principal), INSUMO (Insumo.quantidadeEstoque) ou PECA
+// (Peca.quantidadeEstoque, o saldo do depósito).
+// ---------------------------------------------------------------------------
+const TIPOS = ["PRODUTO", "INSUMO", "PECA"];
+const NOME_TIPO = { PRODUTO: "produto", INSUMO: "insumo", PECA: "peça" };
+
+// Dados de cada componente (nome, custo, unidade), buscados de uma vez
+const carregarComponentes = async (linhas, transaction) => {
+  const ids = (tipo) => [...new Set(linhas.filter((l) => (l.tipo || "PRODUTO") === tipo).map((l) => l.componenteId))];
+  const [produtos, insumos, pecas] = await Promise.all([
+    ids("PRODUTO").length ? Produto.findAll({ where: { id: ids("PRODUTO") }, attributes: ATRIBUTOS_PRODUTO, transaction }) : [],
+    ids("INSUMO").length ? Insumo.findAll({ where: { id: ids("INSUMO") }, attributes: ["id", "nome", "unidade", "custoUnitarioUltimo", "quantidadeEstoque"], transaction }) : [],
+    ids("PECA").length ? Peca.findAll({ where: { id: ids("PECA") }, attributes: ["id", "codigo", "nome", "unidade", "custoUnitario", "quantidadeEstoque"], transaction }) : [],
+  ]);
+  const mapa = new Map();
+  for (const p of produtos) mapa.set(`PRODUTO:${p.id}`, { id: p.id, nome: p.nome, emoji: p.emoji, codigo: p.codigo, unidade: "un", custoUnitario: n(p.custoUnitario) });
+  for (const i of insumos) mapa.set(`INSUMO:${i.id}`, { id: i.id, nome: i.nome, emoji: "🧵", unidade: i.unidade || "", custoUnitario: n(i.custoUnitarioUltimo), estoque: n(i.quantidadeEstoque) });
+  for (const p of pecas) mapa.set(`PECA:${p.id}`, { id: p.id, nome: p.nome, emoji: "🔧", codigo: p.codigo, unidade: p.unidade || "un", custoUnitario: n(p.custoUnitario), estoque: n(p.quantidadeEstoque) });
+  return mapa;
+};
 
 // Agrupa as linhas por produto montado, com o custo somado de 1 unidade
-const agruparComposicoes = (linhas) => {
+const agruparComposicoes = async (linhas) => {
+  const componentes = await carregarComponentes(linhas);
   const mapa = new Map();
   for (const l of linhas) {
-    if (!l.produto || !l.componente) continue;
+    const tipo = l.tipo || "PRODUTO";
+    const componente = componentes.get(`${tipo}:${l.componenteId}`);
+    if (!l.produto || !componente) continue;
     const grupo = mapa.get(l.produtoId) || { produto: l.produto, itens: [], custoUnitario: 0 };
-    grupo.itens.push({ componenteId: l.componenteId, componente: l.componente, quantidadePorUnidade: l.quantidadePorUnidade });
-    grupo.custoUnitario = r2(grupo.custoUnitario + n(l.componente.custoUnitario) * l.quantidadePorUnidade);
+    const quantidadePorUnidade = n(l.quantidadePorUnidade);
+    grupo.itens.push({ tipo, componenteId: l.componenteId, componente, quantidadePorUnidade });
+    grupo.custoUnitario = r2(grupo.custoUnitario + componente.custoUnitario * quantidadePorUnidade);
     mapa.set(l.produtoId, grupo);
   }
   return [...mapa.values()].sort((a, b) => String(a.produto.nome).localeCompare(String(b.produto.nome)));
 };
 
+const buscarComposicoes = (where = {}) =>
+  ComposicaoProduto.findAll({
+    where,
+    include: [{ model: Produto, as: "produto", attributes: ATRIBUTOS_PRODUTO }],
+    order: [["created_at", "ASC"]],
+  });
+
 // GET /deposito-principal/composicoes
 export const listarComposicoes = async (req, res) => {
   try {
-    const linhas = await ComposicaoProduto.findAll({ include: includeComposicao, order: [["created_at", "ASC"]] });
-    res.json(agruparComposicoes(linhas));
+    const grupos = await agruparComposicoes(await buscarComposicoes());
+    // Sem permissão de ver valores: tira os R$
+    if (!temAcao(req.usuario, "compras.verValores")) {
+      for (const g of grupos) {
+        g.custoUnitario = null;
+        g.produto.setDataValue?.("custoUnitario", null);
+        for (const i of g.itens) i.componente.custoUnitario = null;
+      }
+    }
+    res.json(grupos);
   } catch (e) {
     responder(res, e, "Erro ao listar produtos montados");
   }
 };
 
-// PUT /deposito-principal/composicoes/:produtoId  { itens: [{ componenteId, quantidadePorUnidade }] }
+// PUT /deposito-principal/composicoes/:produtoId
+//   { itens: [{ tipo: PRODUTO|INSUMO|PECA, componenteId, quantidadePorUnidade }] }
 // Lista vazia = deixa de ser produto montado (exclui a composição).
 export const salvarComposicao = async (req, res) => {
   const transaction = await sequelize.transaction();
@@ -134,22 +173,31 @@ export const salvarComposicao = async (req, res) => {
     const vistos = new Set();
     const itens = [];
     for (const item of Array.isArray(req.body?.itens) ? req.body.itens : []) {
+      const tipo = TIPOS.includes(item?.tipo) ? item.tipo : "PRODUTO";
       const componenteId = String(item?.componenteId || "").trim();
-      const quantidade = parseInt(item?.quantidadePorUnidade, 10);
+      const quantidade = Number(String(item?.quantidadePorUnidade ?? "").replace(",", "."));
       if (!componenteId) continue;
-      if (!Number.isInteger(quantidade) || quantidade < 1) throw erro(400, "A quantidade de cada item tem que ser 1 ou mais.");
-      if (componenteId === produtoId) throw erro(400, "O produto não pode ser componente dele mesmo.");
-      if (vistos.has(componenteId)) throw erro(400, "Tem item repetido: junte numa linha só.");
-      const componente = await Produto.findByPk(componenteId, { attributes: ["id", "nome"], transaction });
-      if (!componente) throw erro(400, "Componente não encontrado");
-      // Sem voltas: o componente não pode ser montado usando este produto
-      const volta = await ComposicaoProduto.count({ where: { produtoId: componenteId, componenteId: produtoId }, transaction });
-      if (volta) throw erro(400, `"${componente.nome}" já é montado com "${produto.nome}". Um não pode ir dentro do outro.`);
-      vistos.add(componenteId);
-      itens.push({ produtoId, componenteId, quantidadePorUnidade: quantidade });
+      if (!Number.isFinite(quantidade) || quantidade <= 0) throw erro(400, "A quantidade de cada item tem que ser maior que zero.");
+      // Produto e peça contam por unidade; insumo aceita fração (ex.: 0,5 m)
+      if (tipo !== "INSUMO" && !Number.isInteger(quantidade)) {
+        throw erro(400, `Quantidade de ${NOME_TIPO[tipo]} tem que ser número inteiro.`);
+      }
+      if (tipo === "PRODUTO" && componenteId === produtoId) throw erro(400, "O produto não pode ser componente dele mesmo.");
+      const chave = `${tipo}:${componenteId}`;
+      if (vistos.has(chave)) throw erro(400, "Tem item repetido: junte numa linha só.");
+      const modelo = { PRODUTO: Produto, INSUMO: Insumo, PECA: Peca }[tipo];
+      const componente = await modelo.findByPk(componenteId, { attributes: ["id", "nome"], transaction });
+      if (!componente) throw erro(400, `${NOME_TIPO[tipo][0].toUpperCase()}${NOME_TIPO[tipo].slice(1)} não encontrado(a)`);
+      if (tipo === "PRODUTO") {
+        // Sem voltas: o componente não pode ser montado usando este produto
+        const volta = await ComposicaoProduto.count({ where: { produtoId: componenteId, componenteId: produtoId, tipo: "PRODUTO" }, transaction });
+        if (volta) throw erro(400, `"${componente.nome}" já é montado com "${produto.nome}". Um não pode ir dentro do outro.`);
+      }
+      vistos.add(chave);
+      itens.push({ produtoId, tipo, componenteId, quantidadePorUnidade: quantidade });
     }
-    if (itens.length === 1 && itens[0].quantidadePorUnidade === 1) {
-      throw erro(400, "Produto montado precisa de pelo menos 2 itens (ou 2 unidades do mesmo).");
+    if (itens.length === 1 && itens[0].quantidadePorUnidade <= 1) {
+      throw erro(400, "Produto montado precisa de pelo menos 2 itens (ou mais de 1 unidade do mesmo).");
     }
 
     await ComposicaoProduto.destroy({ where: { produtoId }, transaction });
@@ -157,8 +205,8 @@ export const salvarComposicao = async (req, res) => {
     await transaction.commit();
 
     res.locals.entityId = produtoId;
-    const linhas = await ComposicaoProduto.findAll({ where: { produtoId }, include: includeComposicao, order: [["created_at", "ASC"]] });
-    res.json(agruparComposicoes(linhas)[0] || { produto, itens: [], custoUnitario: 0 });
+    const grupos = await agruparComposicoes(await buscarComposicoes({ produtoId }));
+    res.json(grupos[0] || { produto, itens: [], custoUnitario: 0 });
   } catch (e) {
     await transaction.rollback();
     responder(res, e, "Erro ao salvar produto montado");
@@ -182,21 +230,32 @@ export const listarMontagens = async (req, res) => {
   }
 };
 
-const mudarEstoque = async ({ depositoId, produtoId, delta, transaction }) => {
+const mudarEstoqueProduto = async ({ depositoId, produtoId, delta, transaction }) => {
   const [estoque] = await EstoqueLoja.findOrCreate({
     where: { lojaId: depositoId, produtoId },
     defaults: { quantidade: 0 },
     transaction,
     lock: transaction.LOCK.UPDATE,
   });
-  const novo = n(estoque.quantidade) + delta;
-  await estoque.update({ quantidade: novo }, { transaction });
-  return novo;
+  await estoque.update({ quantidade: n(estoque.quantidade) + delta }, { transaction });
+};
+
+const mudarSaldo = async (modelo, id, delta, transaction) => {
+  const item = await modelo.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+  if (!item) return;
+  await item.update({ quantidadeEstoque: Math.round((n(item.quantidadeEstoque) + delta) * 100) / 100 }, { transaction });
+};
+
+// Quanto tem agora de cada componente (produto: no Depósito Principal)
+const saldoAtual = async ({ tipo, componenteId, depositoId, transaction }) => {
+  if (tipo === "INSUMO") return n((await Insumo.findByPk(componenteId, { attributes: ["quantidadeEstoque"], transaction }))?.quantidadeEstoque);
+  if (tipo === "PECA") return n((await Peca.findByPk(componenteId, { attributes: ["quantidadeEstoque"], transaction }))?.quantidadeEstoque);
+  return n((await EstoqueLoja.findOne({ where: { lojaId: depositoId, produtoId: componenteId }, transaction }))?.quantidade);
 };
 
 // POST /deposito-principal/montagens  { produtoId, quantidade, observacao }
-// Tira os componentes do Depósito Principal, põe o produto montado e grava o
-// custo dele como a soma dos custos dos componentes.
+// Tira os componentes do estoque (prêmios do Depósito Principal, insumos e
+// peças), põe o produto montado e grava o custo dele como a soma dos custos.
 export const montarProduto = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
@@ -205,49 +264,58 @@ export const montarProduto = async (req, res) => {
     if (!Number.isInteger(quantidade) || quantidade < 1) throw erro(400, "Informe quantas unidades vai montar (1 ou mais).");
     const produto = await Produto.findByPk(produtoId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!produto) throw erro(400, "Produto não encontrado");
-    const composicao = await ComposicaoProduto.findAll({
-      where: { produtoId },
-      include: [{ model: Produto, as: "componente", attributes: ["id", "nome", "custoUnitario"] }],
-      transaction,
-    });
-    if (!composicao.length) throw erro(400, `"${produto.nome}" não tem composição. Diga antes quais produtos vão nele.`);
+    const composicao = await ComposicaoProduto.findAll({ where: { produtoId }, transaction });
+    if (!composicao.length) throw erro(400, `"${produto.nome}" não tem composição. Diga antes do que ele é feito.`);
+    const componentes = await carregarComponentes(composicao, transaction);
 
     const deposito = await obterOuCriarEstoqueCentral(transaction);
     const faltando = [];
     const itens = [];
     for (const linha of composicao) {
-      const precisa = linha.quantidadePorUnidade * quantidade;
-      const estoque = await EstoqueLoja.findOne({ where: { lojaId: deposito.id, produtoId: linha.componenteId }, transaction });
-      const tem = n(estoque?.quantidade);
-      if (tem < precisa) faltando.push(`${linha.componente?.nome || "item"}: precisa ${precisa}, tem ${tem}`);
+      const tipo = linha.tipo || "PRODUTO";
+      const componente = componentes.get(`${tipo}:${linha.componenteId}`);
+      if (!componente) throw erro(400, `Um item da composição de "${produto.nome}" não existe mais. Edite o produto montado.`);
+      const quantidadePorUnidade = n(linha.quantidadePorUnidade);
+      const precisa = Math.round(quantidadePorUnidade * quantidade * 100) / 100;
+      const tem = await saldoAtual({ tipo, componenteId: linha.componenteId, depositoId: deposito.id, transaction });
+      if (tem < precisa) faltando.push(`${componente.nome}: precisa ${precisa}, tem ${tem}`);
       itens.push({
-        produtoId: linha.componenteId,
-        nome: linha.componente?.nome || "",
+        tipo,
+        produtoId: linha.componenteId, // id do componente (nome antigo do campo)
+        nome: componente.nome,
+        unidade: componente.unidade,
         quantidade: precisa,
-        quantidadePorUnidade: linha.quantidadePorUnidade,
-        custoUnitario: r2(linha.componente?.custoUnitario),
+        quantidadePorUnidade,
+        custoUnitario: r2(componente.custoUnitario),
       });
     }
-    if (faltando.length) throw erro(400, `Falta no Depósito Principal: ${faltando.join("; ")}.`);
+    if (faltando.length) throw erro(400, `Falta no estoque: ${faltando.join("; ")}.`);
 
     const custoUnitario = r2(itens.reduce((s, i) => s + i.custoUnitario * i.quantidadePorUnidade, 0));
+    const textoObs = `Montagem de ${quantidade}x ${produto.nome}${observacao ? ` | ${String(observacao).trim()}` : ""}`;
     const movimentacao = await MovimentacaoEstoqueLoja.create(
-      {
-        lojaId: deposito.id,
-        usuarioId: req.usuario.id,
-        observacao: `Montagem de ${quantidade}x ${produto.nome}${observacao ? ` | ${String(observacao).trim()}` : ""}`,
-        dataMovimentacao: new Date(),
-      },
+      { lojaId: deposito.id, usuarioId: req.usuario.id, observacao: textoObs, dataMovimentacao: new Date() },
       { transaction },
     );
     for (const item of itens) {
-      await mudarEstoque({ depositoId: deposito.id, produtoId: item.produtoId, delta: -item.quantidade, transaction });
-      await MovimentacaoEstoqueLojaProduto.create(
-        { movimentacaoEstoqueLojaId: movimentacao.id, produtoId: item.produtoId, quantidade: item.quantidade, tipoMovimentacao: "saida" },
-        { transaction },
-      );
+      if (item.tipo === "PRODUTO") {
+        await mudarEstoqueProduto({ depositoId: deposito.id, produtoId: item.produtoId, delta: -item.quantidade, transaction });
+        await MovimentacaoEstoqueLojaProduto.create(
+          { movimentacaoEstoqueLojaId: movimentacao.id, produtoId: item.produtoId, quantidade: item.quantidade, tipoMovimentacao: "saida" },
+          { transaction },
+        );
+      } else if (item.tipo === "INSUMO") {
+        await mudarSaldo(Insumo, item.produtoId, -item.quantidade, transaction);
+        const consumo = await InsumoConsumo.create(
+          { insumoId: item.produtoId, quantidade: item.quantidade, usuarioId: req.usuario.id, observacao: textoObs },
+          { transaction },
+        );
+        item.consumoId = consumo.id;
+      } else {
+        await mudarSaldo(Peca, item.produtoId, -item.quantidade, transaction);
+      }
     }
-    await mudarEstoque({ depositoId: deposito.id, produtoId, delta: quantidade, transaction });
+    await mudarEstoqueProduto({ depositoId: deposito.id, produtoId, delta: quantidade, transaction });
     await MovimentacaoEstoqueLojaProduto.create(
       { movimentacaoEstoqueLojaId: movimentacao.id, produtoId, quantidade, tipoMovimentacao: "entrada" },
       { transaction },
@@ -280,7 +348,8 @@ export const montarProduto = async (req, res) => {
 };
 
 // DELETE /deposito-principal/montagens/:id — desfaz: o montado sai do
-// depósito e os componentes voltam. Recusa se o montado já foi enviado.
+// depósito e os componentes (prêmios, insumos e peças) voltam. Recusa se o
+// montado já saiu do depósito.
 export const excluirMontagem = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
@@ -295,9 +364,17 @@ export const excluirMontagem = async (req, res) => {
         `Não dá para desfazer: a montagem pôs ${montagem.quantidade} de "${produto?.nome || "produto"}" no Depósito Principal, mas agora só há ${n(estoque?.quantidade)} lá (o resto já saiu). Ajuste o estoque antes.`,
       );
     }
-    await mudarEstoque({ depositoId: deposito.id, produtoId: montagem.produtoId, delta: -montagem.quantidade, transaction });
+    await mudarEstoqueProduto({ depositoId: deposito.id, produtoId: montagem.produtoId, delta: -montagem.quantidade, transaction });
     for (const item of montagem.itens || []) {
-      await mudarEstoque({ depositoId: deposito.id, produtoId: item.produtoId, delta: n(item.quantidade), transaction });
+      const tipo = item.tipo || "PRODUTO";
+      if (tipo === "PRODUTO") {
+        await mudarEstoqueProduto({ depositoId: deposito.id, produtoId: item.produtoId, delta: n(item.quantidade), transaction });
+      } else if (tipo === "INSUMO") {
+        await mudarSaldo(Insumo, item.produtoId, n(item.quantidade), transaction);
+        if (item.consumoId) await InsumoConsumo.destroy({ where: { id: item.consumoId }, transaction });
+      } else {
+        await mudarSaldo(Peca, item.produtoId, n(item.quantidade), transaction);
+      }
     }
     if (montagem.movimentacaoEstoqueLojaId) {
       await MovimentacaoEstoqueLojaProduto.destroy({ where: { movimentacaoEstoqueLojaId: montagem.movimentacaoEstoqueLojaId }, transaction });
@@ -305,7 +382,7 @@ export const excluirMontagem = async (req, res) => {
     }
     // Se foi a última montagem e ninguém mexeu no custo depois, volta o custo de antes
     const maisNova = await MontagemProduto.count({
-      where: { produtoId: montagem.produtoId, created_at: { [Op.gt]: montagem.get("createdAt") || montagem.get("created_at") } },
+      where: { produtoId: montagem.produtoId, created_at: { [Op.gt]: montagem.get("created_at") } },
       transaction,
     });
     if (produto && !maisNova && montagem.custoAnterior !== null && r2(produto.custoUnitario) === r2(montagem.custoUnitario)) {

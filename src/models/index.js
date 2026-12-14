@@ -561,7 +561,7 @@ ReceitaInsumo.belongsTo(Insumo, { foreignKey: "insumoId", as: "insumo" });
 // Produto montado com outros produtos (Depósito Principal)
 Produto.hasMany(ComposicaoProduto, { foreignKey: "produtoId", as: "composicao" });
 ComposicaoProduto.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
-ComposicaoProduto.belongsTo(Produto, { foreignKey: "componenteId", as: "componente" });
+// componenteId aponta para produto, insumo ou peça (ver tipo): sem associação fixa
 MontagemProduto.belongsTo(Produto, { foreignKey: "produtoId", as: "produto" });
 MontagemProduto.belongsTo(Usuario, { foreignKey: "usuarioId", as: "usuario" });
 
