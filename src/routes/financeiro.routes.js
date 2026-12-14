@@ -1,5 +1,6 @@
 import express from "express";
 import * as f from "../controllers/financeiroController.js";
+import * as sol from "../controllers/financeiroSolicitacoesController.js";
 import { autenticar, requireAdmin } from "../middlewares/auth.js";
 
 const router = express.Router();
@@ -7,6 +8,13 @@ const router = express.Router();
 // Financeiro: padrão ADMIN/DESENVOLVEDOR; os outros perfis (ex.: Financeiro)
 // entram pelas ações financeiro.* do catálogo de acessos.
 router.use(autenticar, requireAdmin);
+
+// Solicitações dos funcionários (compra, reembolso, adiantamento, boleto)
+router.get("/solicitacoes", sol.listarNoFinanceiro);
+router.get("/solicitacoes/contagem", sol.contagem);
+router.get("/solicitacoes/:origem/:id", sol.detalhe);
+router.post("/solicitacoes/:origem/:id/aprovar", sol.aprovar);
+router.post("/solicitacoes/:origem/:id/recusar", sol.recusar);
 
 // Painel e opções
 router.get("/painel", f.verPainel);

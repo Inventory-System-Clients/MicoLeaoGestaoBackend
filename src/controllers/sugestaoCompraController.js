@@ -58,6 +58,9 @@ const validarItemSugestao = (item) => {
 
   const tipoItem =
     item.tipoItem || (produtoId ? "PRODUTO" : insumoId ? "INSUMO" : pecaId ? "PECA" : "PRODUTO");
+  if (!["PRODUTO", "INSUMO", "PECA", "OUTRO"].includes(tipoItem)) {
+    throw new ErroValidacaoSugestao(`Tipo de item inválido em "${nomeItem}"`);
+  }
 
   return {
     tipoItem,

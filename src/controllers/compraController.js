@@ -205,6 +205,14 @@ const validarItem = async (item, transaction) => {
   const tipoItem =
     item.tipoItem || (produtoId ? "PRODUTO" : insumoId ? "INSUMO" : pecaId ? "PECA" : "PRODUTO");
 
+  // "Outros" (limpeza, escritório...) vem das solicitações ao Financeiro e
+  // não entra no estoque: vira compra simples (conta a pagar) no Financeiro
+  if (tipoItem === "OUTRO") {
+    throw new ErroValidacaoCompra(
+      `"${nomeItem}" é do tipo Outros (limpeza, escritório...): aprove como compra simples no Financeiro → Solicitações.`,
+    );
+  }
+
   if (item.itemNovo && !produtoId && !insumoId && !pecaId) {
     const [ModeloNovo, rotuloNovo] =
       tipoItem === "INSUMO"

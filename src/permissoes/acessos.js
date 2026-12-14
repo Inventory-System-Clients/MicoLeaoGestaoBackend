@@ -33,7 +33,8 @@ const ROTAS_PROPRIAS = ["roteiros.ver", "roteiros.executar"];
 const TAREFAS = ["tarefas.minhas"];
 
 // Todo mundo vê os malotes em que foi escolhido (recolher/contar) e marca feito
-const MALOTES = ["malotes.ver"];
+// e pede ao Financeiro (compra, reembolso, adiantamento, boleto — 14/12/2026)
+const MALOTES = ["malotes.ver", "solicitacoes.pedir"];
 
 // Todo mundo vê o estoque das lojas do seu cadastro (só consulta)
 const ESTOQUE_MINHAS_LOJAS = ["estoque.minhasLojas"];
@@ -51,6 +52,7 @@ export const FINANCEIRO_MODULO = [
   "financeiro.relatorios",
   "financeiro.cadastros",
   "financeiro.auditoria",
+  "financeiro.solicitacoes",
   "contasPagar.ver",
   "contasPagar.criar",
   "contasPagar.editar",

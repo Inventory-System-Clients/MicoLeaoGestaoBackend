@@ -65,6 +65,7 @@ import {
   FinConfig,
 } from "./financeiro.js";
 import TransferenciaMaquina from "./TransferenciaMaquina.js";
+import SolicitacaoFinanceira from "./SolicitacaoFinanceira.js";
 import SugestaoCompra from "./SugestaoCompra.js";
 import SugestaoCompraItem from "./SugestaoCompraItem.js";
 import TipoMaquina from "./TipoMaquina.js";
@@ -768,6 +769,13 @@ FinConta.belongsTo(FinEmpresa, { foreignKey: "empresaId", as: "empresa", ...semF
 FinConta.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
 FinCategoria.belongsTo(FinCategoria, { foreignKey: "parentId", as: "pai", ...semFk });
 FinExtratoItem.belongsTo(FinMovimento, { foreignKey: "movimentoId", as: "movimento", ...semFk });
+// Solicitações ao Financeiro (14/12/2026)
+ContaPagar.belongsTo(Usuario, { foreignKey: "favorecidoUsuarioId", as: "favorecido", ...semFk });
+SolicitacaoFinanceira.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor", ...semFk });
+SolicitacaoFinanceira.belongsTo(Usuario, { foreignKey: "respondidoPorId", as: "respondidoPor", ...semFk });
+SolicitacaoFinanceira.belongsTo(Loja, { foreignKey: "lojaId", as: "loja", ...semFk });
+SolicitacaoFinanceira.belongsTo(ContaPagar, { foreignKey: "contaPagarId", as: "titulo", ...semFk });
+SugestaoCompra.belongsTo(ContaPagar, { foreignKey: "contaPagarGeradaId", as: "contaGerada", ...semFk });
 
 SugestaoCompra.hasMany(SugestaoCompraItem, {
   foreignKey: "sugestaoCompraId",
@@ -939,6 +947,7 @@ export {
   CompraItem,
   CompraCustoAdicional,
   ContaPagar,
+  SolicitacaoFinanceira,
   FinEmpresa,
   FinConta,
   FinCategoria,

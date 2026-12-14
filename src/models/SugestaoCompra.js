@@ -60,6 +60,13 @@ const SugestaoCompra = sequelize.define(
       },
       comment: "Pedido de compra criado automaticamente quando a sugestão é aceita",
     },
+    // Solicitações ao Financeiro (14/12/2026): aceita como "compra simples",
+    // vira direto um título a pagar no Financeiro (sem pedido em Compras)
+    contaPagarGeradaId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: "conta_pagar_gerada_id",
+    },
   },
   {
     tableName: "sugestoes_compra",

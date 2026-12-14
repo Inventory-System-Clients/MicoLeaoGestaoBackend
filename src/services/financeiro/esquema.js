@@ -21,6 +21,7 @@ const COLUNAS_CONTAS_PAGAR = {
   origem_sistema: { type: DataTypes.STRING(30), allowNull: true },
   origem_id: { type: DataTypes.STRING(80), allowNull: true },
   codigo_barras: { type: DataTypes.STRING(80), allowNull: true },
+  favorecido_usuario_id: { type: DataTypes.UUID, allowNull: true },
 };
 
 const COLUNAS_FORNECEDORES = {
@@ -145,6 +146,8 @@ export const PLANO_PADRAO = [
   ["11.02", "Aporte de sócios", "TRANSFERENCIA"],
   ["11.03", "Distribuição de lucros", "TRANSFERENCIA"],
   ["11.04", "Empréstimos (entrada e amortização)", "TRANSFERENCIA"],
+  // Dinheiro adiantado ao funcionário (desconta depois): não é despesa
+  ["11.05", "Adiantamentos a funcionários", "TRANSFERENCIA", null, "adiantamento"],
 ];
 
 const semearPlanoDeContas = async () => {
@@ -183,6 +186,8 @@ const semearPlanoDeContas = async () => {
 export const prepararFinanceiro = async () => {
   await adicionarColunas("contas_pagar", COLUNAS_CONTAS_PAGAR);
   await adicionarColunas("fornecedores", COLUNAS_FORNECEDORES);
+  // Solicitações ao Financeiro (14/12/2026)
+  await adicionarColunas("sugestoes_compra", { conta_pagar_gerada_id: { type: DataTypes.UUID, allowNull: true } });
   await sequelize.query(
     "CREATE INDEX IF NOT EXISTS contas_pagar_tipo_venc ON contas_pagar (tipo, vencimento)",
   );

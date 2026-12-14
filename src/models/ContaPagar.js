@@ -126,6 +126,8 @@ const ContaPagar = sequelize.define(
     origemSistema: { type: DataTypes.STRING(30), allowNull: true, field: "origem_sistema" },
     origemId: { type: DataTypes.STRING(80), allowNull: true, field: "origem_id" },
     codigoBarras: { type: DataTypes.STRING(80), allowNull: true, field: "codigo_barras" },
+    // Solicitações (14/12/2026): funcionário que recebe (reembolso/adiantamento)
+    favorecidoUsuarioId: { type: DataTypes.UUID, allowNull: true, field: "favorecido_usuario_id" },
   },
   {
     tableName: "contas_pagar",

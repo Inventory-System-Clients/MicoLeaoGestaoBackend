@@ -91,6 +91,12 @@ export const PERMISSOES_NOVAS = [
     // Módulo Financeiro: o perfil Financeiro entra direto nele
     acoes: Object.fromEntries(FINANCEIRO_MODULO.map((chave) => [chave, ["FINANCEIRO"]])),
   },
+  {
+    id: "2026-12-14-solicitacoes",
+    // Qualquer funcionário pede ao Financeiro; o perfil Financeiro responde
+    todos: ["solicitacoes.pedir"],
+    acoes: { "financeiro.solicitacoes": ["FINANCEIRO"] },
+  },
 ];
 
 const aplicarPermissoesNovas = async () => {
@@ -103,6 +109,10 @@ const aplicarPermissoesNovas = async () => {
     for (const novidade of pendentes) {
       for (const [chave, chavesPerfis] of Object.entries(novidade.acoes || {})) {
         if (!perfil.acessoTotal && chavesPerfis.includes(perfil.chave)) acoes.add(chave);
+      }
+      // todos: [acoes] -> todo perfil (sem acesso total) ganha
+      for (const chave of novidade.todos || []) {
+        if (!perfil.acessoTotal) acoes.add(chave);
       }
       // quemTem: { novaAcao: "acaoQueJaTinha" } -> perfil que tinha a outra ganha a nova
       for (const [chave, jaTinha] of Object.entries(novidade.quemTem || {})) {

@@ -71,7 +71,7 @@ const responderErro = (res, e, contexto) => {
 };
 
 // Roda fn(transaction) numa transação; erro = rollback
-const emTransacao = (contexto, fn) => async (req, res) => {
+export const emTransacao = (contexto, fn) => async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const resultado = await fn(req, transaction, res);
@@ -83,7 +83,7 @@ const emTransacao = (contexto, fn) => async (req, res) => {
   }
 };
 
-const leitura = (contexto, fn) => async (req, res) => {
+export const leitura = (contexto, fn) => async (req, res) => {
   try {
     res.json(await fn(req, res));
   } catch (e) {
@@ -101,7 +101,7 @@ const periodo = (q, padraoDias = 30) => {
 
 const vazioParaNull = (v) => (v === "" || v === undefined ? null : v);
 
-const includeTitulo = [
+export const includeTitulo = [
   { model: Fornecedor, as: "fornecedor", attributes: ["id", "nome", "documento", "chavePix"] },
   { model: FinCategoria, as: "categoria", attributes: ["id", "codigo", "nome", "natureza"] },
   { model: FinCentroCusto, as: "centroCusto", attributes: ["id", "codigo", "nome"] },
@@ -110,6 +110,7 @@ const includeTitulo = [
   { model: FinConta, as: "contaPrevista", attributes: ["id", "nome"] },
   { model: Compra, as: "compra", attributes: ["id", "numeroPedido", "moeda"] },
   { model: Usuario, as: "criadoPor", attributes: ["id", "nome"] },
+  { model: Usuario, as: "favorecido", attributes: ["id", "nome"] },
 ];
 
 const planoDoTitulo = (t) => {
@@ -330,6 +331,7 @@ const filtrosTitulo = (q) => {
         { numeroDocumento: { [Op.iLike]: b } },
         { observacao: { [Op.iLike]: b } },
         { "$fornecedor.nome$": { [Op.iLike]: b } },
+        { "$favorecido.nome$": { [Op.iLike]: b } },
       ],
     });
   }
@@ -420,7 +422,7 @@ export const obterTitulo = leitura("abrir o título", async (req) => {
   };
 });
 
-const camposTitulo = (body) => ({
+export const camposTitulo = (body) => ({
   tipo: body.tipo,
   empresaId: vazioParaNull(body.empresaId),
   fornecedorId: vazioParaNull(body.fornecedorId),
@@ -439,7 +441,7 @@ const camposTitulo = (body) => ({
   observacao: vazioParaNull(body.observacao),
 });
 
-const validarTitulo = async (d, transaction) => {
+export const validarTitulo = async (d, transaction) => {
   if (!["PAGAR", "RECEBER"].includes(d.tipo)) throw erro(400, "Informe se é a pagar ou a receber.");
   if (!d.descricao) throw erro(400, "Informe a descrição.");
   d.valor = dinheiro(d.valor);
@@ -1030,6 +1032,10 @@ export const restaurar = emTransacao("restaurar", async (req, transaction) => {
   const foto = evento.antes || {};
   if (evento.entidade === "titulo") {
     await ContaPagar.create(limparFoto(foto), { transaction, hooks: false });
+    if (foto.origemSistema === "SOLICITACAO") {
+      const { religarSolicitacao } = await import("./financeiroSolicitacoesController.js");
+      await religarSolicitacao(foto.origemId, foto.id, req.usuario.id, transaction);
+    }
     for (const r of foto.rateios || []) await FinRateio.create(r, { transaction });
     for (const b of foto.baixas || []) await FinBaixa.create(b, { transaction });
     for (const m of foto.movimentos || []) {

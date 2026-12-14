@@ -263,6 +263,11 @@ export const excluirTitulo = async ({ req, transaction, tituloId }) => {
   await FinBaixa.destroy({ where: { contaPagarId: tituloId }, transaction });
   await FinRateio.destroy({ where: { contaPagarId: tituloId }, transaction });
   await ContaPagar.destroy({ where: { id: tituloId }, transaction });
+  // Veio de uma solicitação ao Financeiro: ela volta para "aguardando"
+  if (foto.origemSistema === "SOLICITACAO") {
+    const { devolverSolicitacao } = await import("../../controllers/financeiroSolicitacoesController.js");
+    await devolverSolicitacao(foto.origemId, transaction);
+  }
   await auditar({
     req,
     transaction,

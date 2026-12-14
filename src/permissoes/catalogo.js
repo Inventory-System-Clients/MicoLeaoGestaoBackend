@@ -685,6 +685,18 @@ export const CATALOGO = [
         requer: ["financeiro.ver"],
       },
       {
+        chave: "financeiro.solicitacoes",
+        nome: "Responder as solicitações dos funcionários (compra, reembolso, adiantamento, boleto)",
+        rotas: [
+          "GET /api/financeiro/solicitacoes",
+          "GET /api/financeiro/solicitacoes/contagem",
+          "GET /api/financeiro/solicitacoes/:origem/:id",
+          "POST /api/financeiro/solicitacoes/:origem/:id/aprovar",
+          "POST /api/financeiro/solicitacoes/:origem/:id/recusar",
+        ],
+        requer: ["financeiro.ver"],
+      },
+      {
         chave: "financeiro.baixar",
         nome: "Dar baixa (pagar/receber), em lote, editar e estornar baixas",
         rotas: [
@@ -1578,6 +1590,24 @@ export const CATALOGO = [
         capacidade: true,
         perfisPadrao: [],
         requer: ["tarefas.minhas"],
+      },
+    ],
+  },
+  {
+    area: "solicitacoes",
+    nome: "Pedir ao Financeiro",
+    acoes: [
+      {
+        chave: "solicitacoes.pedir",
+        nome: "Pedir ao Financeiro: compra, reembolso, adiantamento/vale e boleto (e ver as suas)",
+        rotas: [
+          "GET /api/solicitacoes/minhas",
+          "GET /api/solicitacoes/opcoes",
+          "POST /api/solicitacoes",
+          "POST /api/solicitacoes/compra",
+          "DELETE /api/solicitacoes/minhas/:origem/:id",
+        ],
+        telas: ["/solicitacoes"],
       },
     ],
   },
