@@ -384,7 +384,8 @@ export const atualizarLoja = async (req, res) => {
       shoppingId: shoppingFinal,
       tipo: tipoFinal,
       estoqueLojaId: estoqueFinal,
-      dataFimContrato: dataFimContrato ?? loja.dataFimContrato,
+      // Vazio/null tira a data: contrato por prazo indeterminado
+      dataFimContrato: dataFimContrato !== undefined ? dataFimContrato || null : loja.dataFimContrato,
       diasAvisoContrato: diasAvisoContrato ?? loja.diasAvisoContrato,
       contratoAvisoAdiadoDias: contratoMudou
         ? null
@@ -398,6 +399,14 @@ export const atualizarLoja = async (req, res) => {
           ? statusOperacao !== "INATIVA"
           : ativo ?? loja.ativo,
     });
+
+    // Data do contrato mudou (ou saiu): acerta já o aviso "Renovar contrato"
+    // na agenda, sem esperar a rodada de hora em hora
+    if (contratoMudou) {
+      import("./tarefaController.js")
+        .then(({ sincronizarTarefasAutomaticas }) => sincronizarTarefasAutomaticas({ forcar: true }))
+        .catch((erro) => console.error("Erro ao atualizar aviso de contrato:", erro.message));
+    }
 
     res.json(loja);
   } catch (error) {

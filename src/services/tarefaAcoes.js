@@ -311,7 +311,8 @@ export const ACOES_TAREFA = {
   RENOVAR_CONTRATO: {
     nome: "Renovar contrato da loja",
     rota: ["PUT", "/api/lojas/:id"],
-    pedeNoFeito: { campo: "novaData", rotulo: "Novo fim do contrato" },
+    // semData: contrato passa a ser por prazo indeterminado (tira a data)
+    pedeNoFeito: { campo: "novaData", rotulo: "Novo fim do contrato", semData: "Sem data (prazo indeterminado)" },
     async preparar({ lojaId }) {
       const loja = lojaId ? await Loja.findByPk(lojaId) : null;
       if (!loja) throw erroTarefa(400, "Escolha a loja.");
@@ -322,14 +323,17 @@ export const ACOES_TAREFA = {
       };
     },
     async executar(tarefa, { corpo }) {
-      const novaData = pedirNovaData(corpo, "Novo fim do contrato");
+      const indeterminado = corpo?.semData === true || corpo?.semData === "true";
+      const novaData = indeterminado ? null : pedirNovaData(corpo, "Novo fim do contrato");
       const loja = await Loja.findByPk(tarefa.dados.lojaId);
       if (!loja) throw erroTarefa(400, "A loja não existe mais.");
       const anterior = loja.dataFimContrato;
       // Mesma regra da edição da loja: contrato novo zera o "adiar aviso"
       await loja.update({ dataFimContrato: novaData, contratoAvisoAdiadoDias: null });
       return {
-        mensagem: `Contrato de ${loja.nome} renovado até ${dataBr(novaData)}.`,
+        mensagem: indeterminado
+          ? `Contrato de ${loja.nome} agora é por prazo indeterminado (sem data de fim).`
+          : `Contrato de ${loja.nome} renovado até ${dataBr(novaData)}.`,
         anterior,
         novaData,
       };
