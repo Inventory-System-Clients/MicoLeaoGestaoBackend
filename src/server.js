@@ -184,6 +184,21 @@ const startServer = async () => {
         await sequelize.getQueryInterface().addColumn("tarefas", "campanha_id", { type: DataTypes.UUID, allowNull: true });
         console.log("✅ Coluna campanha_id adicionada em tarefas!");
       }
+      // Urgência (verde/amarelo/vermelho) em tarefas e manutenções (15/12/2026)
+      if (!colunasTarefas.urgencia) {
+        await sequelize.getQueryInterface().addColumn("tarefas", "urgencia", { type: DataTypes.STRING(10), allowNull: false, defaultValue: "BAIXA" });
+        console.log("✅ Coluna urgencia adicionada em tarefas!");
+      }
+      const colunasManutencoes = await sequelize.getQueryInterface().describeTable("manutencoes");
+      if (!colunasManutencoes.urgencia) {
+        await sequelize.getQueryInterface().addColumn("manutencoes", "urgencia", { type: DataTypes.STRING(10), allowNull: false, defaultValue: "BAIXA" });
+        console.log("✅ Coluna urgencia adicionada em manutencoes!");
+      }
+      const colunasRepeticoes = await sequelize.getQueryInterface().describeTable("tarefa_repeticoes").catch(() => null);
+      if (colunasRepeticoes && !colunasRepeticoes.urgencia) {
+        await sequelize.getQueryInterface().addColumn("tarefa_repeticoes", "urgencia", { type: DataTypes.STRING(10), allowNull: false, defaultValue: "BAIXA" });
+        console.log("✅ Coluna urgencia adicionada em tarefa_repeticoes!");
+      }
     }
     // Liga as máquinas que ainda não têm produto_id e acerta o nome das
     // ligadas (idempotente: só mexe no que está diferente)

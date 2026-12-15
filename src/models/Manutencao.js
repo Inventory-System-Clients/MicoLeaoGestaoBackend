@@ -50,6 +50,12 @@ const Manutencao = sequelize.define(
       type: DataTypes.STRING(50),
       allowNull: true,
     },
+    // Urgência: BAIXA (verde), MEDIA (amarelo), ALTA (vermelho)
+    urgencia: {
+      type: DataTypes.STRING(10),
+      allowNull: false,
+      defaultValue: "BAIXA",
+    },
     prazo: {
       type: DataTypes.DATEONLY,
       allowNull: true,

@@ -24,6 +24,7 @@ import { normalizarStatusOperacao } from "./maquinaController.js";
 import { temAcao, ehPerfilAcessoTotal } from "../permissoes/acessos.js";
 import { perfilDaChave, chavesDePerfis } from "../permissoes/perfisCache.js";
 import { hojeBrasilia, inicioDoDiaBrasilia, fimDoDiaBrasilia } from "../utils/dataBrasilia.js";
+import { lerUrgencia, NOME_URGENCIA } from "../utils/urgencia.js";
 
 // Máquina fica "em manutenção" enquanto tiver alguma nesses status
 const STATUS_ABERTOS = ["PENDENTE", "ACEITA", "AGUARDANDO"];
@@ -390,6 +391,7 @@ export const criarManutencao = async (req, res) => {
       responsavelId,
       tipoProblema,
       prazo,
+      urgencia,
       pecaPlanejada,
       setor,
       destinatarioId,
@@ -549,6 +551,7 @@ export const criarManutencao = async (req, res) => {
         responsavelId: responsavelId || null,
         tipoProblema: tipoProblema || null,
         prazo: prazo || null,
+        urgencia: lerUrgencia(urgencia) || "BAIXA",
         criadoPorId: req.usuario.id,
         status: jaAutorizada ? "PENDENTE" : "SOLICITADA",
         setor: destino.setor,
@@ -1610,6 +1613,11 @@ export const editarManutencao = executarAcao("editar", async ({ manutencao, req 
     if (req.body.prazo && !/^\d{4}-\d{2}-\d{2}$/.test(req.body.prazo)) return { erro: "Prazo inválido." };
     dados.prazo = req.body.prazo || null;
     mudou.push(req.body.prazo ? `prazo para ${dataBr(req.body.prazo)}` : "prazo removido");
+  }
+  const urgencia = lerUrgencia(req.body?.urgencia);
+  if (urgencia && urgencia !== (manutencao.urgencia || "BAIXA")) {
+    dados.urgencia = urgencia;
+    mudou.push(`urgência ${NOME_URGENCIA[urgencia]}`);
   }
   if (!mudou.length) return { erro: "Nada mudou." };
   return { dados, evento: eventoHistorico(req.usuario, "EDITADA", manutencao.status, `Mudou: ${mudou.join(", ")}`) };

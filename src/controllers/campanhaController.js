@@ -165,7 +165,7 @@ const detalhar = async (campanha) => {
     calcularResultadoCampanha(campanha),
     Tarefa.findAll({
       where: { campanhaId: campanha.id },
-      attributes: ["id", "titulo", "data", "dataFim", "status", "responsavelId", "pessoasIds"],
+      attributes: ["id", "titulo", "data", "dataFim", "status", "urgencia", "responsavelId", "pessoasIds"],
       include: [{ model: Usuario, as: "responsavel", attributes: ["id", "nome"] }],
       order: [["data", "ASC"], ["id", "ASC"]],
     }),

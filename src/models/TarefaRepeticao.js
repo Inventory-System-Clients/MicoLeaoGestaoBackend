@@ -57,6 +57,12 @@ const TarefaRepeticao = sequelize.define(
       type: DataTypes.STRING(5),
       allowNull: true,
     },
+    // Urgência das tarefas geradas: BAIXA (verde), MEDIA (amarelo), ALTA (vermelho)
+    urgencia: {
+      type: DataTypes.STRING(10),
+      allowNull: false,
+      defaultValue: "BAIXA",
+    },
     // Dias da semana (0 = domingo ... 6 = sábado)
     diasSemana: {
       type: DataTypes.JSONB,

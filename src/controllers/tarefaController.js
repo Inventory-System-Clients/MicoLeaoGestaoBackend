@@ -8,6 +8,7 @@ import {
   ContaPagar,
   ExtintorLoja,
   Envio,
+  Manutencao,
 } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
 import { sequelize } from "../database/connection.js";
@@ -26,6 +27,7 @@ import {
   diasAntecedenciaContrato,
 } from "./relatorioController.js";
 import { diaBrasilia } from "../utils/dataBrasilia.js";
+import { lerUrgencia, NOME_URGENCIA, URGENCIA_PADRAO } from "../utils/urgencia.js";
 
 // Tarefas (Análise > Tarefas). Cada um vê as que criou e as que são para ele;
 // quem tem "tarefas.gerenciar" (Admin) vê todas, escolhe responsável das
@@ -182,6 +184,9 @@ const formatar = (tarefa, usuario, nomes = null) => {
           ? souCriador || gestor
           : temAcao(usuario, "tarefas.editarFechada")),
       cancelar: livre && ABERTAS.includes(json.status) && (souCriador || gestor),
+      // Urgência (verde/amarelo/vermelho): quem criou ou a gestão, enquanto
+      // aberta. Vale também para a ligada à origem (na manutenção, muda lá também)
+      urgencia: ABERTAS.includes(json.status) && (souCriador || gestor || mexeNaAgendaDeTodos(usuario)),
       excluir: podeExcluirTarefas(usuario) && !motivoParaNaoExcluir(json, ligacao),
     },
   };
@@ -473,6 +478,7 @@ const tarefaController = {
       const usuario = req.usuario;
       const { titulo, descricao, tipo = "LIVRE", dados = {}, data, dataFim } = req.body;
       const hora = lerHora(req.body.hora) ?? null;
+      const urgencia = lerUrgencia(req.body.urgencia) || URGENCIA_PADRAO;
 
       if (!TIPOS_CRIAVEIS.includes(tipo)) throw erroTarefa(400, "Tipo de tarefa inválido.");
       if (!DATA_VALIDA.test(data || "")) throw erroTarefa(400, "Escolha o dia da tarefa.");
@@ -521,6 +527,7 @@ const tarefaController = {
         data,
         dataFim: ultimoDia,
         hora,
+        urgencia,
         lojaId: preparada.lojaId,
         campanhaId,
         criadoPorId: usuario.id,
@@ -557,6 +564,11 @@ const tarefaController = {
         mudancas.titulo = novo.slice(0, 200);
       }
       if (descricao !== undefined) mudancas.descricao = String(descricao || "").trim() || null;
+      const urgencia = lerUrgencia(req.body.urgencia);
+      if (urgencia && urgencia !== tarefa.urgencia) {
+        mudancas.urgencia = urgencia;
+        detalhes.push(`urgência ${NOME_URGENCIA[urgencia]}`);
+      }
       const hora = lerHora(req.body.hora);
       if (hora !== undefined && hora !== (tarefa.hora || null)) {
         mudancas.hora = hora;
@@ -606,6 +618,36 @@ const tarefaController = {
       res.json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
     } catch (error) {
       responder(res, error, "Erro ao editar tarefa");
+    }
+  },
+
+  // Só a urgência (verde/amarelo/vermelho). Serve também para a tarefa ligada
+  // a malote/manutenção/projeto; na de manutenção, muda a manutenção junto.
+  async mudarUrgencia(req, res) {
+    try {
+      const usuario = req.usuario;
+      const tarefa = await carregarTarefa(req.params.id);
+      if (!formatar(tarefa, usuario).pode.urgencia) throw erroTarefa(403, "Você não pode mudar a urgência desta tarefa.");
+      const urgencia = lerUrgencia(req.body?.urgencia);
+      if (!urgencia) throw erroTarefa(400, "Escolha a urgência.");
+      if (urgencia !== tarefa.urgencia) {
+        await sequelize.transaction(async (transaction) => {
+          await tarefa.update(
+            {
+              urgencia,
+              historico: comHistorico(tarefa, registro(usuario, "EDITADA", `urgência ${NOME_URGENCIA[urgencia]}`)),
+            },
+            { transaction },
+          );
+          const [tipoOrigem, idOrigem] = String(tarefa.origem || "").split(":");
+          if (tipoOrigem === "MANUTENCAO" && idOrigem) {
+            await Manutencao.update({ urgencia }, { where: { id: idOrigem }, transaction });
+          }
+        });
+      }
+      res.json(await formatarUma(await carregarTarefa(tarefa.id), usuario));
+    } catch (error) {
+      responder(res, error, "Erro ao mudar a urgência");
     }
   },
 

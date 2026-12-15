@@ -66,6 +66,7 @@ export const gerarTarefasDaRepeticao = async (repeticao, { transaction } = {}) =
         dados: repeticao.dados || {},
         data: dia,
         hora: repeticao.hora,
+        urgencia: repeticao.urgencia || "BAIXA",
         lojaId: repeticao.lojaId,
         criadoPorId: repeticao.criadoPorId,
         responsavelId: repeticao.responsavelId || pessoas[0] || null,

@@ -155,6 +155,12 @@ const Tarefa = sequelize.define(
       type: DataTypes.JSONB,
       allowNull: true,
     },
+    // Urgência: BAIXA (verde), MEDIA (amarelo), ALTA (vermelho)
+    urgencia: {
+      type: DataTypes.STRING(10),
+      allowNull: false,
+      defaultValue: "BAIXA",
+    },
     // [{ em, porId, porNome, acao, detalhe }]
     historico: {
       type: DataTypes.JSONB,

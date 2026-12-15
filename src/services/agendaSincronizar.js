@@ -25,7 +25,7 @@ const entrada = (acao, detalhe) => ({
 const mesmaLista = (a, b) => [...(a || [])].map(String).sort().join(",") === [...(b || [])].map(String).sort().join(",");
 
 // desejada: null (não deveria ter tarefa aberta) ou
-// { titulo, tipo, data, lojaId, pessoasIds, dados, descricao, feita: { em, porId } | null, motivo,
+// { titulo, tipo, urgencia (opcional: vem da origem, ex. manutenção), data, lojaId, pessoasIds, dados, descricao, feita: { em, porId } | null, motivo,
 //   esperaAceite (true: aberta fica PENDENTE mesmo com pessoa; o aceite é na origem) }
 export const sincronizarTarefa = async (origem, desejada, { transaction } = {}) => {
   const tarefa = await Tarefa.findOne({
@@ -59,6 +59,7 @@ export const sincronizarTarefa = async (origem, desejada, { transaction } = {}) 
         dados: desejada.dados || {},
         data: desejada.data,
         lojaId: desejada.lojaId || null,
+        ...(desejada.urgencia ? { urgencia: desejada.urgencia } : {}),
         responsavelId: pessoas[0] || null,
         pessoasIds: pessoas,
         status: statusAberto,
@@ -87,6 +88,7 @@ export const sincronizarTarefa = async (origem, desejada, { transaction } = {}) 
     }
     if (tarefa.titulo !== desejada.titulo.slice(0, 200)) mudancas.titulo = desejada.titulo.slice(0, 200);
     if ((tarefa.lojaId || null) !== (desejada.lojaId || null)) mudancas.lojaId = desejada.lojaId || null;
+    if (desejada.urgencia && tarefa.urgencia !== desejada.urgencia) mudancas.urgencia = desejada.urgencia;
     if (JSON.stringify(tarefa.dados || {}) !== JSON.stringify(desejada.dados || {})) mudancas.dados = desejada.dados || {};
     if (!mesmaLista(tarefa.pessoasIds, pessoas)) {
       mudancas.pessoasIds = pessoas;
@@ -217,6 +219,7 @@ export const sincronizarTarefaDaManutencao = async (manutencaoOuId, { transactio
     {
       titulo: `Manutenção: ${manutencao.titulo}${loja ? ` · ${loja.nome}` : ""}`,
       tipo: "MANUTENCAO",
+      urgencia: manutencao.urgencia || "BAIXA",
       data: diaDaManutencao(manutencao),
       lojaId: manutencao.lojaId,
       pessoasIds: pessoas,

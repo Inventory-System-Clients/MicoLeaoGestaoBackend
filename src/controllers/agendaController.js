@@ -28,6 +28,7 @@ import {
   marcarSaida,
 } from "../services/agendaVisitas.js";
 import { carroNaAgenda, retirarCarro, devolverCarro } from "../services/agendaCarro.js";
+import { lerUrgencia } from "../utils/urgencia.js";
 
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -215,6 +216,7 @@ const lerRepeticao = async (body, usuario) => {
     responsavelId: ids[0],
     pessoasIds: ids,
     hora,
+    urgencia: lerUrgencia(body.urgencia) || "BAIXA",
     diasSemana,
     dataInicio,
     dataFim,

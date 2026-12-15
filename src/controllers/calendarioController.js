@@ -152,7 +152,7 @@ const calendarioController = {
         Loja.findAll({ where: { ativo: true, dataInicio: entre }, attributes: ["id", "nome", "dataInicio"] }),
         Manutencao.findAll({
           where: { prazo: entre, status: { [Op.notIn]: ["FINALIZADA", "RECUSADA"] } },
-          attributes: ["id", "titulo", "prazo", "status"],
+          attributes: ["id", "titulo", "prazo", "status", "urgencia"],
           include: [
             { model: Loja, as: "loja", attributes: ["id", "nome"] },
             { model: Maquina, as: "maquina", attributes: ["id", "codigo"] },
@@ -225,6 +225,7 @@ const calendarioController = {
           data: tarefa.data,
           dataFim: tarefa.dataFim || undefined,
           status: tarefa.status,
+          urgencia: tarefa.urgencia || "BAIXA",
           atrasada: ["PENDENTE", "ACEITA", "RECUSADA"].includes(tarefa.status) && prazoDaTarefa(tarefa) < hoje,
           tarefaId: tarefa.id,
           // Ligada a malote/manutenção/projeto: abre lá
@@ -298,6 +299,7 @@ const calendarioController = {
           detalhe: [manutencao.maquina?.codigo, manutencao.loja?.nome].filter(Boolean).join(" · ") || null,
           data: manutencao.prazo,
           status: manutencao.status,
+          urgencia: manutencao.urgencia || "BAIXA",
           atrasada: manutencao.prazo < hoje && manutencao.status !== "CONCLUIDA",
           link: "/manutencao",
         })),
