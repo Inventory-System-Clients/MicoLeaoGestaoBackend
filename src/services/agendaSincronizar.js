@@ -134,8 +134,12 @@ export const sincronizarTarefasDoMalote = async (maloteOuId, { transaction, excl
       : await Malote.findByPk(maloteOuId, { transaction });
   const id = malote?.id || maloteOuId;
   if (!malote || excluido) {
-    await sincronizarTarefa(`MALOTE_RECOLHER:${id}`, null, { transaction });
-    await sincronizarTarefa(`MALOTE_CONTAR:${id}`, null, { transaction });
+    // Malote excluído: as tarefas dele (recolher e contar) saem da agenda de
+    // vez, até as já feitas — não sobra tarefa apontando pra malote que não existe.
+    await Tarefa.destroy({
+      where: { origem: { [Op.in]: [`MALOTE_RECOLHER:${id}`, `MALOTE_CONTAR:${id}`] } },
+      transaction,
+    });
     return;
   }
   const loja = malote.lojaId ? await Loja.findByPk(malote.lojaId, { attributes: ["nome"], transaction }) : null;
@@ -257,6 +261,28 @@ export const sincronizarTarefaDoProjeto = async (projetoOuId, { transaction, exc
 
 // ---------------- Na subida: cria as tarefas do que já existe ----------------
 // Só o que ainda está aberto (o que já foi feito não precisa de tarefa).
+// Tarefas de malote cujo malote já foi excluído (antes a exclusão só
+// cancelava as abertas; as feitas ficavam na agenda). Idempotente.
+export const excluirTarefasDeMalotesExcluidos = async () => {
+  const tarefas = await Tarefa.findAll({
+    where: { origem: { [Op.or]: [{ [Op.like]: "MALOTE_RECOLHER:%" }, { [Op.like]: "MALOTE_CONTAR:%" }] } },
+    attributes: ["id", "origem"],
+  });
+  if (!tarefas.length) return 0;
+  const idDe = (t) => t.origem.split(":").slice(1).join(":");
+  const existentes = await Malote.findAll({
+    where: { id: [...new Set(tarefas.map(idDe))] },
+    attributes: ["id"],
+  });
+  const vivos = new Set(existentes.map((m) => String(m.id)));
+  const orfas = tarefas.filter((t) => !vivos.has(idDe(t))).map((t) => t.id);
+  if (orfas.length) {
+    await Tarefa.destroy({ where: { id: orfas } });
+    console.log(`🗑️ Agenda: ${orfas.length} tarefa(s) de malote excluído removida(s)`);
+  }
+  return orfas.length;
+};
+
 export const sincronizarLigacoesExistentes = async () => {
   try {
     const [malotes, manutencoes, projetos] = await Promise.all([
@@ -267,6 +293,7 @@ export const sincronizarLigacoesExistentes = async () => {
       }),
     ]);
     for (const malote of malotes) await sincronizarTarefasDoMalote(malote);
+    await excluirTarefasDeMalotesExcluidos();
     for (const manutencao of manutencoes) await sincronizarTarefaDaManutencao(manutencao);
     for (const projeto of projetos) await sincronizarTarefaDoProjeto(projeto);
   } catch (error) {
