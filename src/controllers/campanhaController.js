@@ -571,18 +571,25 @@ const campanhaController = {
         const ligados = await CampanhaCusto.findAll({ where: { campanhaId: campanha.id, origemId: { [Op.ne]: null } }, attributes: ["origemId"], raw: true });
         jaLigados = new Set(ligados.map((l) => String(l.origemId)));
       }
-      if (!DATA_VALIDA.test(inicio || "")) throw erro(400, "Informe o início da campanha.");
+      // Busca digitada: procura pelo nome em qualquer data (gasto de antes da campanha)
+      const busca = String(req.query.busca || "").trim();
+      const termo = busca.length >= 2 ? `%${busca}%` : null;
+      if (!termo && !DATA_VALIDA.test(inicio || "")) throw erro(400, "Informe o início da campanha.");
       if (!DATA_VALIDA.test(fim || "")) fim = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
       const [gastos, contas] = await Promise.all([
         GastoVariavel.findAll({
-          where: { dataInicio: { [Op.between]: [new Date(`${inicio}T00:00:00.000-03:00`), new Date(`${fim}T23:59:59.999-03:00`)] } },
+          where: termo
+            ? { [Op.or]: [{ nome: { [Op.iLike]: termo } }, { observacao: { [Op.iLike]: termo } }] }
+            : { dataInicio: { [Op.between]: [new Date(`${inicio}T00:00:00.000-03:00`), new Date(`${fim}T23:59:59.999-03:00`)] } },
           attributes: ["id", "nome", "valor", "dataInicio", "lojaId", "observacao"],
           order: [["dataInicio", "DESC"]],
           limit: 500,
         }),
         ContaPagar.findAll({
-          where: { tipo: "PAGAR", vencimento: { [Op.between]: [inicio, fim] } },
-          attributes: ["id", "descricao", "valor", "valorBrl", "vencimento", "status", "numeroParcela", "totalParcelas"],
+          where: termo
+            ? { tipo: "PAGAR", [Op.or]: [{ descricao: { [Op.iLike]: termo } }, { observacao: { [Op.iLike]: termo } }] }
+            : { tipo: "PAGAR", vencimento: { [Op.between]: [inicio, fim] } },
+          attributes: ["id", "descricao", "valor", "valorBrl", "vencimento", "status", "numeroParcela", "totalParcelas", "compraId"],
           order: [["vencimento", "DESC"]],
           limit: 500,
         }),
@@ -608,6 +615,8 @@ const campanhaController = {
           valor: Number(c.valorBrl ?? c.valor ?? 0),
           data: c.vencimento,
           detalhe: c.status === "PAGA" ? "paga" : c.status === "PARCIAL" ? "paga em parte" : "a pagar",
+          // Conta de uma compra: se for de prêmios, o custo já entra pelos prêmios que saem
+          daCompra: Boolean(c.compraId),
         })),
       ]
         .filter((x) => !jaLigados.has(String(x.origemId)))
