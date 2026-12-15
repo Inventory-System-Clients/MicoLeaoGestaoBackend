@@ -11,6 +11,7 @@ router.use(autenticar, requireAdmin);
 
 router.get("/", campanhaController.listar);
 router.get("/opcoes", campanhaController.opcoes);
+router.get("/custos-do-sistema", campanhaController.custosDoSistema);
 router.get("/:id", campanhaController.obter);
 router.post("/", campanhaController.criar);
 router.put("/:id", campanhaController.atualizar);

@@ -369,6 +369,17 @@ const startServer = async () => {
         console.log("✅ Coluna responsavel_ids adicionada em campanhas!");
       }
       await sequelize.query(`ALTER TABLE campanha_pessoas ALTER COLUMN usuario_id DROP NOT NULL`);
+      // Gasto da campanha puxado do sistema (gasto variável ou conta a pagar)
+      const colunasCampanhaCustos = await queryInterface.describeTable("campanha_custos");
+      for (const [coluna, definicao] of [
+        ["origem", { type: DataTypes.STRING(20), allowNull: true }],
+        ["origem_id", { type: DataTypes.UUID, allowNull: true }],
+      ]) {
+        if (!colunasCampanhaCustos[coluna]) {
+          await queryInterface.addColumn("campanha_custos", coluna, definicao);
+          console.log(`✅ Coluna ${coluna} adicionada em campanha_custos!`);
+        }
+      }
       const colunasCampanhaPessoas = await queryInterface.describeTable("campanha_pessoas");
       for (const [coluna, definicao] of [
         ["nome_externo", { type: DataTypes.STRING(120), allowNull: true }],

@@ -267,6 +267,8 @@ const campanhas = async (inicio, fim) => {
   const lista = [];
   const custos = await CampanhaCusto.findAll({ include: [{ model: Campanha, as: "campanha", attributes: ["id", "nome", "dataInicio"] }] });
   for (const c of custos) {
+    // Puxado de um gasto variável / conta a pagar: já entra pela origem
+    if (c.origemId) continue;
     const dia = c.data || c.campanha?.dataInicio;
     if (!dentro(dia, inicio, fim)) continue;
     lista.push(

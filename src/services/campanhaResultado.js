@@ -27,7 +27,7 @@ import {
 } from "./custoProdutoService.js";
 import { buscarHistoricoCotacao, converterParaReal } from "./cotacaoService.js";
 import { montarEspelho, somarDias, valorDaHora } from "../utils/ponto.js";
-import { hojeBrasilia } from "../utils/dataBrasilia.js";
+import { diaBrasilia, hojeBrasilia } from "../utils/dataBrasilia.js";
 
 const dinheiro = (valor) => Number(Number(valor || 0).toFixed(2));
 const inicioDoDia = (dia) => new Date(`${dia}T00:00:00.000-03:00`);
@@ -55,7 +55,9 @@ const receitaVendPago = async (maquinaId, inicio, fim) => {
   const porDia = new Map();
   for (const d of dias) porDia.set(d.dia, d); // um por dia (tid ou nome)
   const total = [...porDia.values()].reduce((s, d) => s + Number(d.total || 0), 0) / 100;
-  return { valor: dinheiro(total), fonte: "VENDPAGO", detalhe: `VendPago (${terminal.nome}) · ${porDia.size} dia(s)` };
+  const valoresPorDia = {};
+  for (const [dia, d] of porDia) valoresPorDia[String(dia).slice(0, 10)] = dinheiro(Number(d.total || 0) / 100);
+  return { valor: dinheiro(total), fonte: "VENDPAGO", detalhe: `VendPago (${terminal.nome}) · ${porDia.size} dia(s)`, porDia: valoresPorDia };
 };
 
 const receitaBlynk = async (maquinaId, inicio, fim) => {
@@ -66,7 +68,12 @@ const receitaBlynk = async (maquinaId, inicio, fim) => {
   });
   if (!leituras.length) return null;
   const total = leituras.reduce((s, l) => s + Number(l.total || 0), 0);
-  return { valor: dinheiro(total), fonte: "BLYNK", detalhe: `Blynk · ${leituras.length} dia(s)` };
+  const porDia = {};
+  for (const l of leituras) {
+    const dia = String(l.data).slice(0, 10);
+    porDia[dia] = dinheiro((porDia[dia] || 0) + Number(l.total || 0));
+  }
+  return { valor: dinheiro(total), fonte: "BLYNK", detalhe: `Blynk · ${leituras.length} dia(s)`, porDia };
 };
 
 // Movimentações coletadas no período (retirada de estoque não é receita)
@@ -106,10 +113,16 @@ export const calcularResultadoCampanha = async (campanha) => {
         }
       }
     }
+    const porDiaMovs = {};
+    for (const m of movs) {
+      const dia = diaBrasilia(new Date(m.dataColeta));
+      porDiaMovs[dia] = dinheiro((porDiaMovs[dia] || 0) + Number(m.valorFaturado || 0));
+    }
     const pelasMovimentacoes = {
       valor: dinheiro(movs.reduce((s, m) => s + Number(m.valorFaturado || 0), 0)),
       fonte: "MOVIMENTACOES",
       detalhe: `${movs.length} movimentação(ões) no período`,
+      porDia: porDiaMovs,
     };
     let calculada = pelasMovimentacoes;
     if (inicio <= fim) {
@@ -130,8 +143,11 @@ export const calcularResultadoCampanha = async (campanha) => {
       receitaManual: manual,
       receita: manual ?? calculada.valor,
       fonte: manual !== null ? "MANUAL" : calculada.fonte,
+      // Dia a dia (relatório). Receita digitada não tem dia: fica em "sem dia"
+      receitaPorDia: manual !== null ? {} : calculada.porDia || {},
       premiosQuantidade: 0,
       premiosCusto: 0,
+      premiosPorDia: {}, // { dia: { quantidade, custo } }
     });
   }
 
@@ -148,6 +164,11 @@ export const calcularResultadoCampanha = async (campanha) => {
       const alvo = porItem.get(saida.itemId);
       alvo.premiosQuantidade += saida.quantidade;
       alvo.premiosCusto += saida.quantidade * custo;
+      const dia = diaBrasilia(new Date(saida.data));
+      const noDia = alvo.premiosPorDia[dia] || { quantidade: 0, custo: 0 };
+      noDia.quantidade += saida.quantidade;
+      noDia.custo = dinheiro(noDia.custo + saida.quantidade * custo);
+      alvo.premiosPorDia[dia] = noDia;
     }
     for (const m of maquinas) m.premiosCusto = dinheiro(m.premiosCusto);
   }

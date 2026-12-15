@@ -179,7 +179,7 @@ export const CATALOGO = [
         chave: "campanhas.ver",
         nome: "Ver campanhas (custos, receita e lucro)",
         rotas: ["GET /api/campanhas", "GET /api/campanhas/opcoes", "GET /api/campanhas/:id"],
-        telas: ["/campanhas", "/campanhas/:id"],
+        telas: ["/campanhas", "/campanhas/:id", "/campanhas/:id/relatorio"],
       },
       {
         chave: "campanhas.criar",
@@ -201,6 +201,7 @@ export const CATALOGO = [
         rotas: [
           "GET /api/campanhas/:id/pessoas/sugestao",
           "GET /api/campanhas/:id/veiculos/abastecimentos",
+          "GET /api/campanhas/custos-do-sistema",
           "POST /api/campanhas/:id/pessoas",
           "PUT /api/campanhas/:id/pessoas/:itemId",
           "DELETE /api/campanhas/:id/pessoas/:itemId",

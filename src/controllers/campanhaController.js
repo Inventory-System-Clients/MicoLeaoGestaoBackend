@@ -20,6 +20,7 @@ import {
   Maquina,
   Veiculo,
   GastoVariavel,
+  ContaPagar,
 } from "../models/index.js";
 import { calcularResultadoCampanha, fimDaCampanha, sugestaoDaPessoa } from "../services/campanhaResultado.js";
 
@@ -269,7 +270,19 @@ const dadosVeiculo = async (corpo, atual = null) => {
   return dados;
 };
 
-const dadosCusto = (corpo, atual = null) => {
+// Gasto puxado do sistema: GASTO_VARIAVEL ou CONTA_PAGAR (uma vez por campanha)
+const ORIGENS_CUSTO = { GASTO_VARIAVEL: GastoVariavel, CONTA_PAGAR: ContaPagar };
+const dadosCusto = async (corpo, campanha, atual = null) => {
+  const origem = corpo.origem !== undefined ? corpo.origem || null : atual?.origem ?? null;
+  const origemId = corpo.origemId !== undefined ? corpo.origemId || null : atual?.origemId ?? null;
+  if (origem || origemId) {
+    if (!ORIGENS_CUSTO[origem] || !origemId) throw erro(400, "Gasto do sistema inválido.");
+    if (!(await ORIGENS_CUSTO[origem].count({ where: { id: origemId } }))) throw erro(400, "Esse gasto não existe mais no sistema.");
+    const repetido = await CampanhaCusto.count({
+      where: { campanhaId: campanha.id, origemId, ...(atual ? { id: { [Op.ne]: atual.id } } : {}) },
+    });
+    if (repetido) throw erro(400, "Esse gasto já está na campanha.");
+  }
   const categoria = corpo.categoria !== undefined ? String(corpo.categoria || "").trim() : atual?.categoria;
   if (!categoria) throw erro(400, "Diga qual é o gasto (ex.: Montagem, Alimentação).");
   const data = corpo.data !== undefined ? corpo.data || null : atual?.data ?? null;
@@ -278,6 +291,8 @@ const dadosCusto = (corpo, atual = null) => {
     categoria: categoria.slice(0, 100),
     valor: corpo.valor !== undefined ? numero(corpo.valor) : Number(atual?.valor || 0),
     data,
+    origem,
+    origemId,
     ...(corpo.descricao !== undefined ? { descricao: texto(corpo.descricao) } : {}),
   };
 };
@@ -396,7 +411,7 @@ const campanhaController = {
   async opcoes(req, res) {
     try {
       const [lojas, shoppings, usuarios, veiculos, maquinas, compras] = await Promise.all([
-        Loja.findAll({ where: { ativo: true }, attributes: ["id", "nome", "shoppingId"], order: [["nome", "ASC"]] }),
+        Loja.findAll({ where: { ativo: true }, attributes: ["id", "nome", "tipo", "shoppingId"], order: [["nome", "ASC"]] }),
         Shopping.findAll({ attributes: ["id", "nome"], order: [["nome", "ASC"]] }),
         Usuario.findAll({ where: { ativo: true }, attributes: ["id", "nome", "salario"], order: [["nome", "ASC"]] }),
         Veiculo.findAll({ attributes: ["id", "nome", "modelo", "placa", "emoji", "km"], order: [["nome", "ASC"]] }),
@@ -540,7 +555,68 @@ const campanhaController = {
 
   pessoas: rotasDeItens(CampanhaPessoa, (corpo, _c, atual) => dadosPessoa(corpo, atual), "pessoa"),
   veiculos: rotasDeItens(CampanhaVeiculo, (corpo, _c, atual) => dadosVeiculo(corpo, atual), "veículo"),
-  custos: rotasDeItens(CampanhaCusto, async (corpo, _c, atual) => dadosCusto(corpo, atual), "gasto"),
+  custos: rotasDeItens(CampanhaCusto, (corpo, campanha, atual) => dadosCusto(corpo, campanha, atual), "gasto"),
+
+  // Gastos que já estão no sistema no período (para puxar para a campanha):
+  // gastos variáveis e contas a pagar. ?inicio&fim (ou ?campanhaId)
+  async custosDoSistema(req, res) {
+    try {
+      let { inicio, fim } = req.query;
+      let jaLigados = new Set();
+      if (req.query.campanhaId) {
+        const campanha = await Campanha.findByPk(req.query.campanhaId, { attributes: ["id", "dataInicio", "dataFim"] });
+        if (!campanha) throw erro(404, "Campanha não encontrada.");
+        inicio = inicio || campanha.dataInicio;
+        fim = fim || fimDaCampanha(campanha);
+        const ligados = await CampanhaCusto.findAll({ where: { campanhaId: campanha.id, origemId: { [Op.ne]: null } }, attributes: ["origemId"], raw: true });
+        jaLigados = new Set(ligados.map((l) => String(l.origemId)));
+      }
+      if (!DATA_VALIDA.test(inicio || "")) throw erro(400, "Informe o início da campanha.");
+      if (!DATA_VALIDA.test(fim || "")) fim = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+      const [gastos, contas] = await Promise.all([
+        GastoVariavel.findAll({
+          where: { dataInicio: { [Op.between]: [new Date(`${inicio}T00:00:00.000-03:00`), new Date(`${fim}T23:59:59.999-03:00`)] } },
+          attributes: ["id", "nome", "valor", "dataInicio", "lojaId", "observacao"],
+          order: [["dataInicio", "DESC"]],
+          limit: 500,
+        }),
+        ContaPagar.findAll({
+          where: { tipo: "PAGAR", vencimento: { [Op.between]: [inicio, fim] } },
+          attributes: ["id", "descricao", "valor", "valorBrl", "vencimento", "status", "numeroParcela", "totalParcelas"],
+          order: [["vencimento", "DESC"]],
+          limit: 500,
+        }),
+      ]);
+      const lojaIds = [...new Set(gastos.map((g) => g.lojaId).filter(Boolean))];
+      const lojas = lojaIds.length ? await Loja.findAll({ where: { id: lojaIds }, attributes: ["id", "nome"], raw: true }) : [];
+      const nomeLoja = new Map(lojas.map((l) => [String(l.id), l.nome]));
+      const lista = [
+        ...gastos.map((g) => ({
+          origem: "GASTO_VARIAVEL",
+          origemId: g.id,
+          tipo: "Gasto variável",
+          nome: g.nome,
+          valor: Number(g.valor || 0),
+          data: new Date(new Date(g.dataInicio).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10),
+          detalhe: [nomeLoja.get(String(g.lojaId)), g.observacao].filter(Boolean).join(" · "),
+        })),
+        ...contas.map((c) => ({
+          origem: "CONTA_PAGAR",
+          origemId: c.id,
+          tipo: "Conta a pagar",
+          nome: `${c.descricao}${c.totalParcelas > 1 ? ` (${c.numeroParcela}/${c.totalParcelas})` : ""}`,
+          valor: Number(c.valorBrl ?? c.valor ?? 0),
+          data: c.vencimento,
+          detalhe: c.status === "PAGA" ? "paga" : c.status === "PARCIAL" ? "paga em parte" : "a pagar",
+        })),
+      ]
+        .filter((x) => !jaLigados.has(String(x.origemId)))
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      res.json(lista);
+    } catch (error) {
+      responder(res, error, "Erro ao buscar gastos do sistema");
+    }
+  },
   maquinas: rotasDeItens(CampanhaMaquina, (corpo, campanha, atual) => dadosMaquina(corpo, campanha, atual), "máquina"),
   compras: rotasDeItens(CampanhaCompra, (corpo, campanha, atual) => dadosCompra(corpo, campanha, atual), "compra"),
 };
