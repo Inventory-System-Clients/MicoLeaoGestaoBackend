@@ -25,16 +25,22 @@ import {
   calcularCustoMedioProdutos,
   custoUnitarioNaData,
 } from "./custoProdutoService.js";
+import { buscarHistoricoCotacao, converterParaReal } from "./cotacaoService.js";
 import { montarEspelho, somarDias, valorDaHora } from "../utils/ponto.js";
+import { hojeBrasilia } from "../utils/dataBrasilia.js";
 
 const dinheiro = (valor) => Number(Number(valor || 0).toFixed(2));
 const inicioDoDia = (dia) => new Date(`${dia}T00:00:00.000-03:00`);
 const fimDoDia = (dia) => new Date(`${dia}T23:59:59.999-03:00`);
 
+// Fim indeterminado ("até acabarem os produtos"): as contas vão até hoje
+export const fimDaCampanha = (campanha) => campanha.dataFim || hojeBrasilia();
+
 // Período da máquina dentro da campanha (pode ter ficado só uma parte)
 export const periodoDaMaquina = (campanha, item) => {
   const inicio = item.dataInicio && item.dataInicio > campanha.dataInicio ? item.dataInicio : campanha.dataInicio;
-  const fim = item.dataFim && item.dataFim < campanha.dataFim ? item.dataFim : campanha.dataFim;
+  const fimCampanha = fimDaCampanha(campanha);
+  const fim = item.dataFim && item.dataFim < fimCampanha ? item.dataFim : fimCampanha;
   return { inicio, fim };
 };
 
@@ -134,7 +140,7 @@ export const calcularResultadoCampanha = async (campanha) => {
   if (produtoIds.length) {
     const [historico, custoMedio] = await Promise.all([
       buscarHistoricoCustoProduto(produtoIds),
-      calcularCustoMedioProdutos(produtoIds, fimDoDia(json.dataFim)),
+      calcularCustoMedioProdutos(produtoIds, fimDoDia(fimDaCampanha(json))),
     ]);
     const porItem = new Map(maquinas.map((m) => [m.id, m]));
     for (const saida of saidasPremio) {
@@ -173,12 +179,94 @@ export const calcularResultadoCampanha = async (campanha) => {
   };
   custos.total = dinheiro(custos.pessoas + custos.veiculos + custos.outros + custos.premios);
 
+  const lucro = dinheiro(receita - custos.total);
+  const compras = await acompanharCompras(json, saidasPremio, { receita, lucro });
+
   return {
     receita,
     custos,
-    lucro: dinheiro(receita - custos.total),
+    lucro,
     maquinas,
     veiculos,
+    compras,
+  };
+};
+
+// Compras ligadas à campanha (parâmetro): por prêmio, quanto foi comprado,
+// quanto já saiu nas máquinas da campanha e quanto falta. Não entra no custo
+// (o custo é o que saiu). "Lucro se vender tudo" = lucro de hoje + o que falta
+// x (receita média por prêmio que saiu − custo médio do prêmio na compra).
+const acompanharCompras = async (json, saidasPremio, { receita, lucro }) => {
+  const ligadas = (json.compras || []).filter((c) => c.compra);
+  if (!ligadas.length) return null;
+  const moedas = [...new Set(ligadas.map((c) => c.compra.moeda).filter((m) => m && m !== "BRL"))];
+  const historicos = new Map();
+  for (const moeda of moedas) historicos.set(moeda, await buscarHistoricoCotacao(moeda));
+
+  const porProduto = new Map();
+  for (const ligacao of ligadas) {
+    const compra = ligacao.compra;
+    const dataCambio = compra.recebidoEm || compra.dataCompra || compra.createdAt;
+    for (const item of compra.itens || []) {
+      if (item.tipoItem !== "PRODUTO" || !item.produtoId) continue;
+      const quantidade = Number(item.quantidadeRecebida ?? item.quantidade ?? 0);
+      const valorMoeda = item.valorTotal !== null && item.valorTotal !== undefined ? Number(item.valorTotal) : quantidade * Number(item.valorUnitario || 0);
+      const valor = converterParaReal(valorMoeda, compra.moeda, historicos.get(compra.moeda), dataCambio);
+      const atual = porProduto.get(item.produtoId) || { produtoId: item.produtoId, nome: item.nomeItem, comprado: 0, valor: 0 };
+      atual.comprado += quantidade;
+      atual.valor += valor;
+      porProduto.set(item.produtoId, atual);
+    }
+  }
+  const saiuPorProduto = new Map();
+  for (const s of saidasPremio) saiuPorProduto.set(s.produtoId, (saiuPorProduto.get(s.produtoId) || 0) + s.quantidade);
+
+  const itens = [...porProduto.values()].map((p) => {
+    const custoUnitario = p.comprado > 0 ? p.valor / p.comprado : 0;
+    const saiu = Math.min(saiuPorProduto.get(p.produtoId) || 0, p.comprado);
+    const falta = Math.max(p.comprado - saiu, 0);
+    return {
+      ...p,
+      valor: dinheiro(p.valor),
+      custoUnitario: dinheiro(custoUnitario),
+      saiu,
+      falta,
+      valorFalta: dinheiro(falta * custoUnitario),
+      percentualSaiu: p.comprado > 0 ? Math.round((saiu / p.comprado) * 100) : 0,
+    };
+  });
+  const soma = (campo) => itens.reduce((s, i) => s + Number(i[campo] || 0), 0);
+  const totais = { comprado: soma("comprado"), saiu: soma("saiu"), falta: soma("falta"), valor: dinheiro(soma("valor")), valorFalta: dinheiro(soma("valorFalta")) };
+  totais.percentualSaiu = totais.comprado > 0 ? Math.round((totais.saiu / totais.comprado) * 100) : 0;
+
+  // Estimativa: cada prêmio que falta rende, em média, o mesmo que os que já saíram
+  const premiosSaidos = saidasPremio.reduce((s, x) => s + x.quantidade, 0);
+  let lucroSeVenderTudo = null;
+  let receitaPorPremio = null;
+  if (premiosSaidos > 0 && totais.falta > 0) {
+    receitaPorPremio = receita / premiosSaidos;
+    const custoMedioFalta = totais.valorFalta / totais.falta;
+    lucroSeVenderTudo = dinheiro(lucro + totais.falta * (receitaPorPremio - custoMedioFalta));
+  } else if (totais.falta === 0) {
+    lucroSeVenderTudo = lucro;
+  }
+
+  return {
+    lista: ligadas.map((c) => ({
+      id: c.id,
+      compraId: c.compraId,
+      numeroPedido: c.compra.numeroPedido || null,
+      dataCompra: c.compra.dataCompra || null,
+      status: c.compra.status,
+      fornecedor: c.compra.fornecedor?.nome || null,
+      observacao: c.observacao || null,
+    })),
+    itens: itens.sort((a, b) => b.comprado - a.comprado),
+    totais,
+    receitaPorPremio: receitaPorPremio === null ? null : dinheiro(receitaPorPremio),
+    lucroSeVenderTudo,
+    // Fim "até acabarem os produtos": avisa quando acabou (alguém conclui)
+    produtosAcabaram: totais.comprado > 0 && totais.falta === 0,
   };
 };
 

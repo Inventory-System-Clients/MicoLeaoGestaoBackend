@@ -19,7 +19,7 @@ router.delete("/:id", campanhaController.excluir);
 // Lançamentos (pessoas, veículos, outros gastos, máquinas)
 router.get("/:id/pessoas/sugestao", campanhaController.sugestaoPessoa);
 router.get("/:id/veiculos/abastecimentos", campanhaController.abastecimentos);
-for (const tipo of ["pessoas", "veiculos", "custos", "maquinas"]) {
+for (const tipo of ["pessoas", "veiculos", "custos", "maquinas", "compras"]) {
   router.post(`/:id/${tipo}`, campanhaController[tipo].adicionar);
   router.put(`/:id/${tipo}/:itemId`, campanhaController[tipo].editar);
   router.delete(`/:id/${tipo}/:itemId`, campanhaController[tipo].remover);

@@ -12,7 +12,8 @@ const Campanha = sequelize.define(
     nome: { type: DataTypes.STRING(150), allowNull: false },
     descricao: { type: DataTypes.TEXT, allowNull: true },
     dataInicio: { type: DataTypes.DATEONLY, allowNull: false, field: "data_inicio" },
-    dataFim: { type: DataTypes.DATEONLY, allowNull: false, field: "data_fim" },
+    // Vazio = fim indeterminado ("até acabarem os produtos"); as contas usam hoje
+    dataFim: { type: DataTypes.DATEONLY, allowNull: true, field: "data_fim" },
     status: {
       type: DataTypes.STRING(20),
       allowNull: false,
@@ -22,6 +23,8 @@ const Campanha = sequelize.define(
     // Onde a campanha aconteceu (uma ou várias lojas / shoppings)
     lojaIds: { type: DataTypes.JSONB, allowNull: false, defaultValue: [], field: "loja_ids" },
     shoppingIds: { type: DataTypes.JSONB, allowNull: false, defaultValue: [], field: "shopping_ids" },
+    // Responsáveis (um ou vários). responsavelId = o primeiro (telas antigas)
+    responsavelIds: { type: DataTypes.JSONB, allowNull: false, defaultValue: [], field: "responsavel_ids" },
     responsavelId: { type: DataTypes.UUID, allowNull: true, field: "responsavel_id" },
     observacoes: { type: DataTypes.TEXT, allowNull: true },
     criadoPorId: { type: DataTypes.UUID, allowNull: true, field: "criado_por_id" },

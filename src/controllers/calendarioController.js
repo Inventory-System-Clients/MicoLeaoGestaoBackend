@@ -197,7 +197,11 @@ const calendarioController = {
         }),
         // Campanhas: o período inteiro (início → fim)
         Campanha.findAll({
-          where: { dataInicio: { [Op.lte]: fim }, dataFim: { [Op.gte]: inicio }, status: { [Op.ne]: "CANCELADA" } },
+          where: {
+            dataInicio: { [Op.lte]: fim },
+            [Op.or]: [{ dataFim: { [Op.gte]: inicio } }, { dataFim: null }],
+            status: { [Op.ne]: "CANCELADA" },
+          },
           attributes: ["id", "nome", "dataInicio", "dataFim", "status"],
         }),
       ]);
@@ -231,7 +235,8 @@ const calendarioController = {
           categoria: "campanha",
           titulo: `Campanha: ${campanha.nome}`,
           data: campanha.dataInicio,
-          dataFim: campanha.dataFim !== campanha.dataInicio ? campanha.dataFim : undefined,
+          // Fim indeterminado: aparece até o fim do período olhado
+          dataFim: (campanha.dataFim || fim) !== campanha.dataInicio ? campanha.dataFim || fim : undefined,
           status: campanha.status,
           link: `/campanhas/${campanha.id}`,
         })),

@@ -358,6 +358,29 @@ const startServer = async () => {
       if (maquinasNoDeposito?.rowCount) {
         console.log(`✅ ${maquinasNoDeposito.rowCount} máquina(s) da loja Depósito Principal passaram para o depósito (sem loja)`);
       }
+      // Campanhas (15/12/2026): fim indeterminado, vários responsáveis, diárias e terceiros
+      await sequelize.query(`ALTER TABLE campanhas ALTER COLUMN data_fim DROP NOT NULL`);
+      const colunasCampanhas = await queryInterface.describeTable("campanhas");
+      if (!colunasCampanhas.responsavel_ids) {
+        await queryInterface.addColumn("campanhas", "responsavel_ids", { type: DataTypes.JSONB, allowNull: false, defaultValue: [] });
+        await sequelize.query(
+          `UPDATE campanhas SET responsavel_ids = jsonb_build_array(responsavel_id::text) WHERE responsavel_id IS NOT NULL`,
+        );
+        console.log("✅ Coluna responsavel_ids adicionada em campanhas!");
+      }
+      await sequelize.query(`ALTER TABLE campanha_pessoas ALTER COLUMN usuario_id DROP NOT NULL`);
+      const colunasCampanhaPessoas = await queryInterface.describeTable("campanha_pessoas");
+      for (const [coluna, definicao] of [
+        ["nome_externo", { type: DataTypes.STRING(120), allowNull: true }],
+        ["forma", { type: DataTypes.STRING(10), allowNull: false, defaultValue: "HORA" }],
+        ["dias", { type: DataTypes.DECIMAL(6, 2), allowNull: false, defaultValue: 0 }],
+        ["valor_diaria", { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 }],
+      ]) {
+        if (!colunasCampanhaPessoas[coluna]) {
+          await queryInterface.addColumn("campanha_pessoas", coluna, definicao);
+          console.log(`✅ Coluna ${coluna} adicionada em campanha_pessoas!`);
+        }
+      }
       // Número do malote (a bolsa), além do lacre
       const colunasMalotes = await queryInterface.describeTable("malotes");
       if (!colunasMalotes.numero_malote) {

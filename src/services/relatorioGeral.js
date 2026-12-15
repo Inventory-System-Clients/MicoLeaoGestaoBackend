@@ -1231,7 +1231,7 @@ const operacao = async (f) => {
       raw: true,
     }).catch(() => []),
     Envio.findAll({ where: { createdAt: entre }, raw: true }).catch(() => []),
-    Campanha.findAll({ where: { dataInicio: { [Op.lte]: f.fim }, dataFim: { [Op.gte]: f.inicio } }, raw: true }).catch(() => []),
+    Campanha.findAll({ where: { dataInicio: { [Op.lte]: f.fim }, [Op.or]: [{ dataFim: { [Op.gte]: f.inicio } }, { dataFim: null }] }, raw: true }).catch(() => []),
   ]);
   const listaMalotes = malotes
     .filter((m) => f.lojaPassa(m.lojaId))

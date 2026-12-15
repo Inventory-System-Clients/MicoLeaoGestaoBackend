@@ -90,6 +90,7 @@ import LancamentoMeta from "./LancamentoMeta.js";
 import Tarefa from "./Tarefa.js";
 import Campanha from "./Campanha.js";
 import CampanhaPessoa from "./CampanhaPessoa.js";
+import CampanhaCompra from "./CampanhaCompra.js";
 import CampanhaVeiculo from "./CampanhaVeiculo.js";
 import CampanhaCusto from "./CampanhaCusto.js";
 import CampanhaMaquina from "./CampanhaMaquina.js";
@@ -619,6 +620,9 @@ CampanhaVeiculo.belongsTo(Veiculo, { foreignKey: "veiculoId", as: "veiculo" });
 CampanhaCusto.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
 CampanhaMaquina.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
 CampanhaMaquina.belongsTo(Maquina, { foreignKey: "maquinaId", as: "maquina" });
+Campanha.hasMany(CampanhaCompra, { foreignKey: "campanhaId", as: "compras", onDelete: "CASCADE" });
+CampanhaCompra.belongsTo(Campanha, { foreignKey: "campanhaId", as: "campanha" });
+CampanhaCompra.belongsTo(Compra, { foreignKey: "compraId", as: "compra", constraints: false });
 TarefaRepeticao.hasMany(Tarefa, { foreignKey: "repeticaoId", as: "tarefas", constraints: false });
 TarefaRepeticao.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
 TarefaRepeticao.belongsTo(Usuario, { foreignKey: "criadoPorId", as: "criadoPor" });
@@ -999,6 +1003,7 @@ export {
   CampanhaVeiculo,
   CampanhaCusto,
   CampanhaMaquina,
+  CampanhaCompra,
   PeriodoCalendario,
   Perfil,
   Configuracao,
