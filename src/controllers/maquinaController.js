@@ -167,6 +167,18 @@ const normalizarCamposGeradora = ({
 };
 
 // US05 - Listar máquinas
+// Código de uma máquina excluída pode ser usado de novo: a antiga passa a
+// se chamar "código (excluída)" (o histórico dela continua com esse nome).
+const liberarCodigoDeExcluida = async (codigo) => {
+  const existente = await Maquina.findOne({ where: { codigo } });
+  if (!existente) return null;
+  if (!existente.excluidaEm) return existente;
+  let novo = `${codigo} (excluída)`;
+  for (let n = 2; await Maquina.findOne({ where: { codigo: novo } }); n += 1) novo = `${codigo} (excluída ${n})`;
+  await existente.update({ codigo: novo.slice(0, 50) });
+  return null;
+};
+
 export const listarMaquinas = async (req, res) => {
   try {
     const { lojaId, incluirInativas } = req.query;
@@ -181,6 +193,8 @@ export const listarMaquinas = async (req, res) => {
     if (incluirInativas !== "true") {
       where.ativo = true;
     }
+    // Excluída (tinha histórico): não aparece mais em lista nenhuma
+    where.excluidaEm = null;
 
     const maquinas = await Maquina.findAll({
       where,
@@ -264,7 +278,7 @@ export const criarMaquina = async (req, res) => {
     }
 
     // Verificar se código já existe
-    const maquinaExistente = await Maquina.findOne({ where: { codigo } });
+    const maquinaExistente = await liberarCodigoDeExcluida(codigo);
     if (maquinaExistente) {
       return res.status(400).json({ error: "Código de máquina já existe" });
     }
@@ -424,7 +438,7 @@ export const atualizarMaquina = async (req, res) => {
 
     // Verificar se novo código já existe em outra máquina
     if (codigo && codigo !== maquina.codigo) {
-      const maquinaExistente = await Maquina.findOne({ where: { codigo } });
+      const maquinaExistente = await liberarCodigoDeExcluida(codigo);
       if (maquinaExistente) {
         return res.status(400).json({ error: "Código de máquina já existe" });
       }
@@ -581,22 +595,71 @@ export const atualizarMaquina = async (req, res) => {
   }
 };
 
-// US05 - Deletar máquina (soft delete na 1ª vez, hard delete na 2ª)
+// US05 - Deletar máquina: 1ª vez desativa; inativa, exclui de vez.
+// Sem histórico: apaga (e tira das campanhas, alertas e projetos).
+// Com histórico (movimentações, dinheiro, transferências, manutenções): marca
+// como excluída, some de todas as listas e o histórico continua nos relatórios
+// (apagar de verdade levaria junto as movimentações e o dinheiro).
+const TABELAS_HISTORICO = [
+  ["movimentacoes", "maquinaId"],
+  ["registro_dinheiro", "maquinaId"],
+  ["transferencias_maquina", "maquinaId"],
+  ["manutencoes", "maquinaId"],
+];
+const TABELAS_LIGACAO = [
+  ["campanha_maquinas", "maquina_id"],
+  ["alertas_ignorados", "maquinaId"],
+  ["alertas_movimentacao", "maquinaId"],
+  ["projeto_loja_maquinas", "maquinaId"],
+  ["projeto_loja_maquina_historico", "maquinaId"],
+];
+const existeTabela = async (tabela, transaction) => {
+  const [[linha]] = await sequelize.query("SELECT to_regclass(:tabela) AS t", { replacements: { tabela }, transaction });
+  return Boolean(linha?.t);
+};
+
 export const deletarMaquina = async (req, res) => {
   try {
     const maquina = await Maquina.findByPk(req.params.id);
 
-    if (!maquina) {
+    if (!maquina || maquina.excluidaEm) {
       return res.status(404).json({ error: "Máquina não encontrada" });
     }
 
-    // Se já está inativa, deletar permanentemente
+    // Se já está inativa, excluir de vez
     if (!maquina.ativo) {
-      await maquina.destroy();
+      const resultado = await sequelize.transaction(async (transaction) => {
+        let temHistorico = false;
+        for (const [tabela, coluna] of TABELAS_HISTORICO) {
+          if (!(await existeTabela(tabela, transaction))) continue;
+          const [[linha]] = await sequelize.query(`SELECT 1 FROM "${tabela}" WHERE "${coluna}" = :id LIMIT 1`, {
+            replacements: { id: maquina.id },
+            transaction,
+          });
+          if (linha) {
+            temHistorico = true;
+            break;
+          }
+        }
+        if (temHistorico) {
+          await maquina.update({ excluidaEm: new Date(), ativo: false }, { transaction });
+          return "excluida";
+        }
+        for (const [tabela, coluna] of TABELAS_LIGACAO) {
+          if (!(await existeTabela(tabela, transaction))) continue;
+          await sequelize.query(`DELETE FROM "${tabela}" WHERE "${coluna}" = :id`, { replacements: { id: maquina.id }, transaction });
+        }
+        await maquina.destroy({ transaction });
+        return "apagada";
+      });
       res.locals.entityId = req.params.id;
       return res.json({
-        message: "Máquina excluída permanentemente com sucesso",
+        message:
+          resultado === "apagada"
+            ? "Máquina excluída permanentemente com sucesso"
+            : "Máquina excluída. O histórico dela (movimentações, dinheiro) continua nos relatórios.",
         permanentDelete: true,
+        manteveHistorico: resultado === "excluida",
       });
     }
 

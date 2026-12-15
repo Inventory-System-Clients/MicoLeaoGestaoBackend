@@ -204,6 +204,13 @@ const Maquina = sequelize.define(
       type: DataTypes.BOOLEAN,
       defaultValue: true,
     },
+    // Excluída depois de inativa, mas com histórico (movimentações, dinheiro,
+    // transferências, manutenções): some das listas e o histórico fica
+    excluidaEm: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: "excluida_em",
+    },
   },
   {
     tableName: "maquinas",

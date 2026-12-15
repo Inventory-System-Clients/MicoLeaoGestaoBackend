@@ -164,6 +164,11 @@ const startServer = async () => {
       // (lojas.blynk_device_id, da 1ª versão de 09/12, ficou sem uso.)
       const { DataTypes } = await import("sequelize");
       const colunas = await sequelize.getQueryInterface().describeTable("maquinas");
+      // Máquina excluída com histórico (15/12/2026)
+      if (!colunas.excluida_em) {
+        await sequelize.getQueryInterface().addColumn("maquinas", "excluida_em", { type: DataTypes.DATE, allowNull: true });
+        console.log("✅ Coluna excluida_em adicionada em maquinas!");
+      }
       if (!colunas.blynk_device_id) {
         await sequelize.getQueryInterface().addColumn("maquinas", "blynk_device_id", { type: DataTypes.STRING(30), allowNull: true });
         console.log("✅ Coluna blynk_device_id adicionada em maquinas!");
