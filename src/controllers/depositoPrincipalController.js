@@ -48,7 +48,7 @@ export const resumoDeposito = async (req, res) => {
       }),
       Insumo.findAll({
         where: { ativo: true },
-        attributes: ["id", "nome", "unidade", "quantidadeEstoque", "estoqueMinimo", "custoUnitarioUltimo"],
+        attributes: ["id", "nome", "unidade", "quantidadeEstoque", "estoqueMinimo", "custoUnitarioUltimo", "subcategoria"],
         order: [["nome", "ASC"]],
       }),
       Peca.findAll({
@@ -218,7 +218,7 @@ export const listarMontagens = async (req, res) => {
   try {
     const montagens = await MontagemProduto.findAll({
       include: [
-        { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "emoji"] },
+        { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "emoji", "subcategoria"] },
         { model: Usuario, as: "usuario", attributes: ["id", "nome"] },
       ],
       order: [["created_at", "DESC"]],

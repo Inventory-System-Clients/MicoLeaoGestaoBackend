@@ -183,7 +183,7 @@ export const detalhesDasVisitas = async (tarefas, usuario, { verTodos = false } 
               model: ItemLacre,
               as: "itens",
               attributes: ["id", "produtoId", "quantidade"],
-              include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "emoji"] }],
+              include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "emoji", "subcategoria"] }],
             },
           ],
         },

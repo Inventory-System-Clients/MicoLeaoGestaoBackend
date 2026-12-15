@@ -54,7 +54,7 @@ const includeEnvio = [
           {
             model: Produto,
             as: "produto",
-            attributes: ["id", "nome", "codigo"],
+            attributes: ["id", "nome", "codigo", "subcategoria"],
           },
         ],
       },

@@ -2,7 +2,7 @@ import { sequelize } from "../database/connection.js";
 import { Insumo, Produto, ReceitaInsumo } from "../models/index.js";
 
 const includeReceita = [
-  { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "emoji"] },
+  { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "emoji", "subcategoria"] },
   { model: Insumo, as: "insumo", attributes: ["id", "nome", "unidade"] },
 ];
 

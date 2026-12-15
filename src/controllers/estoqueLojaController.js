@@ -20,7 +20,7 @@ export const listarEstoqueMinhasLojas = async (req, res) => {
       EstoqueLoja.findAll({
         where: { lojaId: idsDosEstoques },
         attributes: ["lojaId", "produtoId", "quantidade", "estoqueMinimo"],
-        include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"] }],
+        include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"] }],
       }),
       Loja.findAll({ where: { id: idsDosEstoques }, attributes: ["id", "nome"] }),
     ]);
@@ -66,7 +66,7 @@ export const listarEstoqueLoja = async (req, res) => {
         {
           model: Produto,
           as: "produto",
-          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
         },
       ],
       order: [["createdAt", "DESC"]],
@@ -186,7 +186,7 @@ export const atualizarEstoqueLoja = async (req, res) => {
         {
           model: Produto,
           as: "produto",
-          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
         },
       ],
     });
@@ -318,7 +318,7 @@ export const criarOuAtualizarProdutoEstoque = async (req, res) => {
         {
           model: Produto,
           as: "produto",
-          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+          attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
         },
       ],
     });
@@ -504,7 +504,7 @@ export const alertasEstoqueLoja = async (req, res) => {
         {
           model: Produto,
           as: "produto",
-          attributes: ["id", "nome", "codigo", "emoji"],
+          attributes: ["id", "nome", "codigo", "emoji", "subcategoria"],
         },
         {
           model: Loja,

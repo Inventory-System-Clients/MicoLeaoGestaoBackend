@@ -135,7 +135,7 @@ const visitaController = {
         EstoqueLoja.findAll({
           where: { lojaId: await lojaDoEstoque(maquina.lojaId), quantidade: { [Op.gt]: 0 } },
           attributes: ["produtoId", "quantidade"],
-          include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo"] }],
+          include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "subcategoria"] }],
         }),
         maquina.produtoId
           ? { id: maquina.produtoId }

@@ -95,11 +95,11 @@ export const analisarEstoqueLoja = async (req, res) => {
             {
               model: Produto,
               as: "produto",
-              attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+              attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
             },
           ],
         }),
-        Produto.findAll({ attributes: ["id", "nome", "codigo", "emoji"] }),
+        Produto.findAll({ attributes: ["id", "nome", "codigo", "emoji", "subcategoria"] }),
         MovimentacaoEstoqueLoja.findAll({
           where: { lojaId },
           include: [
@@ -108,7 +108,7 @@ export const analisarEstoqueLoja = async (req, res) => {
               model: MovimentacaoEstoqueLojaProduto,
               as: "produtosEnviados",
               include: [
-                { model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji"] },
+                { model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji", "subcategoria"] },
               ],
             },
           ],
@@ -127,7 +127,7 @@ export const analisarEstoqueLoja = async (req, res) => {
               model: MovimentacaoProduto,
               as: "detalhesProdutos",
               include: [
-                { model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji"] },
+                { model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "emoji", "subcategoria"] },
               ],
             },
           ],

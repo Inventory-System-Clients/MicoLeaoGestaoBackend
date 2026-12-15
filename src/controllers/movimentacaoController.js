@@ -396,7 +396,7 @@ export const registrarMovimentacao = async (req, res) => {
             {
               model: Produto,
               as: "produto",
-              attributes: ["id", "nome", "categoria"],
+              attributes: ["id", "nome", "categoria", "subcategoria"],
             },
           ],
         },
@@ -465,7 +465,7 @@ export const listarMovimentacoes = async (req, res) => {
           {
             model: Produto,
             as: "produto",
-            attributes: ["id", "nome"],
+            attributes: ["id", "nome", "subcategoria"],
           },
         ],
       },
@@ -529,7 +529,7 @@ export const obterUltimaMovimentacaoPorMaquina = async (req, res) => {
             {
               model: Produto,
               as: "produto",
-              attributes: ["id", "nome"],
+              attributes: ["id", "nome", "subcategoria"],
             },
           ],
         },
@@ -891,7 +891,7 @@ export const atualizarMovimentacao = async (req, res) => {
               {
                 model: Produto,
                 as: "produto",
-                attributes: ["id", "nome", "codigo", "emoji"],
+                attributes: ["id", "nome", "codigo", "emoji", "subcategoria"],
               },
             ],
           },

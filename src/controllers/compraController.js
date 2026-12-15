@@ -45,7 +45,7 @@ const includeItens = {
   model: CompraItem,
   as: "itens",
   include: [
-    { model: Produto, as: "produto", attributes: ["id", "codigo", "nome"] },
+    { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "subcategoria"] },
     { model: Insumo, as: "insumo", attributes: ["id", "nome", "unidade"] },
     { model: Peca, as: "peca", attributes: ["id", "codigo", "nome", "unidade"] },
     { model: Loja, as: "loja", attributes: ["id", "nome"] },

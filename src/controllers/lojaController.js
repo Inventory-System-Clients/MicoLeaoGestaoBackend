@@ -94,7 +94,7 @@ export const dadosVisaoLojas = async (req, res) => {
           {
             model: Produto,
             as: "produto",
-            attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+            attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
           },
         ],
         order: [["createdAt", "DESC"]],

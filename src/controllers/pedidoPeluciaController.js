@@ -13,7 +13,7 @@ import {
 import { obterOuCriarEstoqueCentral } from "./movimentacaoEstoqueLojaController.js";
 
 const includePedido = [
-  { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "categoria", "emoji"] },
+  { model: Produto, as: "produto", attributes: ["id", "codigo", "nome", "categoria", "emoji", "subcategoria"] },
   { model: Usuario, as: "criadoPor", attributes: ["id", "nome", "email"] },
   { model: Usuario, as: "concluidoPor", attributes: ["id", "nome", "email"] },
   {

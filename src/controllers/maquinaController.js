@@ -205,6 +205,8 @@ export const listarMaquinas = async (req, res) => {
           as: "loja",
           attributes: ["id", "nome", "cidade"],
         },
+        // Prêmio da máquina: a subcategoria aparece junto do nome
+        { model: Produto, as: "produto", attributes: ["id", "nome", "subcategoria"], required: false },
       ],
       order: [["codigo", "ASC"]],
     });

@@ -1076,7 +1076,7 @@ const compras = async (f) => {
           model: CompraItem,
           as: "itens",
           include: [
-            { model: Produto, as: "produto", attributes: ["id", "nome"] },
+            { model: Produto, as: "produto", attributes: ["id", "nome", "subcategoria"] },
             { model: Insumo, as: "insumo", attributes: ["id", "nome"] },
             { model: Peca, as: "peca", attributes: ["id", "nome"] },
           ],

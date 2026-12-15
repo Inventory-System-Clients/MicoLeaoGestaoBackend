@@ -59,7 +59,7 @@ export const listarLacresPendentes = async (req, res) => {
             {
               model: Produto,
               as: "produto",
-              attributes: ["id", "nome", "codigo"],
+              attributes: ["id", "nome", "codigo", "subcategoria"],
             },
           ],
         },
@@ -92,7 +92,7 @@ export const alertasLacresEmTransito = async (req, res) => {
           model: ItemLacre,
           as: "itens",
           include: [
-            { model: Produto, as: "produto", attributes: ["id", "nome"] },
+            { model: Produto, as: "produto", attributes: ["id", "nome", "subcategoria"] },
           ],
         },
       ],

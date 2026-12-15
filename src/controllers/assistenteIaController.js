@@ -867,7 +867,7 @@ const executarConsultaEstoque = async ({ lojaResolvida, lojas }) => {
       {
         model: Produto,
         as: "produto",
-        attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo"],
+        attributes: ["id", "nome", "codigo", "emoji", "estoqueMinimo", "subcategoria"],
       },
     ],
     order: [[{ model: Produto, as: "produto" }, "nome", "ASC"]],

@@ -442,7 +442,7 @@ export const dashboardRelatorio = async (req, res) => {
         [fn("SUM", col("quantidadeSaiu")), "quantidade"],
       ],
       include: [
-        { model: Produto, as: "produto", attributes: ["id", "nome"] },
+        { model: Produto, as: "produto", attributes: ["id", "nome", "subcategoria"] },
         {
           model: Movimentacao,
           attributes: [],
@@ -677,7 +677,7 @@ export const balançoSemanal = async (req, res) => {
             {
               model: Produto,
               as: "produto",
-              attributes: ["id", "nome", "categoria"],
+              attributes: ["id", "nome", "categoria", "subcategoria"],
             },
           ],
         },
@@ -882,7 +882,7 @@ export const alertasEstoque = async (req, res) => {
           where: { movimentacaoId: idsMov },
           attributes: ["movimentacaoId", "produtoId"],
           include: [
-            { model: Produto, as: "produto", attributes: ["id", "nome", "emoji"] },
+            { model: Produto, as: "produto", attributes: ["id", "nome", "emoji", "subcategoria"] },
           ],
         })
       : [];
@@ -1227,7 +1227,7 @@ export const gerarRelatorioImpressaoPorLoja = async ({
           {
             model: Produto,
             as: "produto",
-            attributes: ["id", "nome", "codigo", "emoji", "custoUnitario"],
+            attributes: ["id", "nome", "codigo", "emoji", "custoUnitario", "subcategoria"],
           },
         ],
       },
