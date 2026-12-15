@@ -1103,6 +1103,8 @@ export const alertasAbastecimentoIncompleto = async (req, res) => {
         // e se não foi ignorado pelo usuário
         if (
           mov.abastecidas > 0 &&
+          // Capacidade 0 = sem padrão: não tem como estar "incompleto"
+          mov.maquina.capacidadePadrao > 0 &&
           mov.totalPre + mov.abastecidas !== mov.maquina.capacidadePadrao &&
           !ignoradosSet.has(alertaId)
         ) {
@@ -1195,6 +1197,7 @@ export const problemaMaquina = async (req, res) => {
       typeof ultimaMov.abastecidas === "number" &&
       typeof ultimaMov.totalPre === "number" &&
       ultimaMov.abastecidas > 0 &&
+      maquina.capacidadePadrao > 0 &&
       ultimaMov.totalPre + ultimaMov.abastecidas !== maquina.capacidadePadrao
     ) {
       problemas.push({

@@ -336,7 +336,12 @@ export const criarMaquina = async (req, res) => {
         statusOperacao: statusFinal,
         motivoParada,
       }),
-      capacidadePadrao: entregaPremio === false ? 0 : capacidadePadrao || 100,
+      capacidadePadrao:
+        entregaPremio === false
+          ? 0
+          : capacidadePadrao === undefined || capacidadePadrao === null || capacidadePadrao === ""
+            ? 100
+            : Math.max(0, Math.floor(Number(capacidadePadrao)) || 0),
       custoAquisicao:
         custoAquisicao !== undefined && custoAquisicao !== null && custoAquisicao !== ""
           ? custoAquisicao
@@ -514,7 +519,13 @@ export const atualizarMaquina = async (req, res) => {
         statusOperacao: statusFinal,
         motivoParada: motivoParada !== undefined ? motivoParada : maquina.motivoParada,
       }),
-      capacidadePadrao: capacidadePadrao ?? maquina.capacidadePadrao,
+      // Não libera prêmio: capacidade sempre 0
+      capacidadePadrao:
+        entregaPremioFinal === false
+          ? 0
+          : capacidadePadrao === undefined || capacidadePadrao === null || capacidadePadrao === ""
+            ? maquina.capacidadePadrao
+            : Math.max(0, Math.floor(Number(capacidadePadrao)) || 0),
       custoAquisicao:
         custoAquisicao !== undefined
           ? custoAquisicao === "" ? null : custoAquisicao
@@ -546,6 +557,17 @@ export const atualizarMaquina = async (req, res) => {
       if (pontoAvulso) await pontoAvulso.destroy().catch(() => {});
       throw erro;
     });
+
+    // Não libera prêmio: os prêmios na máquina ficam 0 (ajuste no histórico,
+    // pelo mesmo caminho da Visão de Máquinas)
+    if (entregaPremioFinal === false) {
+      await registrarAjusteQuantidade({
+        maquina,
+        quantidade: 0,
+        usuarioId: req.usuario.id,
+        observacao: "Máquina marcada como sem prêmio automático",
+      });
+    }
 
     // Trocou de loja pelo cadastro: registra nos projetos abertos
     if (maquina.lojaId !== lojaIdAnterior) {
@@ -596,7 +618,9 @@ export const deletarMaquina = async (req, res) => {
 // Estoque da máquina = "depois" (totalPos) da última coleta
 const resumoEstoqueMaquina = (maquina, ultima) => {
   const estoqueAtual = ultima ? ultima.totalPos : 0;
-  const percentualEstoque = (estoqueAtual / maquina.capacidadePadrao) * 100;
+  const capacidade = Number(maquina.capacidadePadrao) || 0;
+  // Capacidade 0 (sem padrão / sem prêmio): sem percentual e sem alerta
+  const percentualEstoque = capacidade > 0 ? (estoqueAtual / capacidade) * 100 : 0;
   const estoqueMinimo = (maquina.capacidadePadrao * maquina.percentualAlertaEstoque) / 100;
   return {
     maquina: {
@@ -798,6 +822,44 @@ export const listarTransferenciasMaquina = async (req, res) => {
   }
 };
 
+// A quantidade de prêmios na máquina é o totalPos da última movimentação:
+// mudar a quantidade = criar uma movimentação "Ajuste" (sem saída, sem
+// abastecimento, sem fichas) que mantém os contadores IN/OUT e as fichas não
+// recolhidas da anterior. quantidade null ou igual à atual = não cria nada.
+const registrarAjusteQuantidade = async ({ maquina, quantidade, usuarioId, observacao, transaction }) => {
+  const ultima = await Movimentacao.findOne({
+    where: { maquinaId: maquina.id },
+    order: [["dataColeta", "DESC"]],
+    transaction,
+  });
+  const atual = ultima ? Number(ultima.totalPos) || 0 : 0;
+  let ajuste = null;
+  if (quantidade !== null && quantidade !== atual) {
+    const naoRecolhida = ultima?.checklist?.recolhimentoFichas === false;
+    ajuste = await Movimentacao.create(
+      {
+        maquinaId: maquina.id,
+        usuarioId,
+        dataColeta: new Date(),
+        totalPre: atual,
+        sairam: 0,
+        abastecidas: 0,
+        totalPos: quantidade,
+        fichas: 0,
+        contadorIn: ultima?.contadorIn ?? null,
+        contadorOut: ultima?.contadorOut ?? null,
+        valorFaturado: 0,
+        tipoOcorrencia: "Ajuste",
+        observacoes: `${observacao}: ${atual} → ${quantidade}`,
+        // Não zera as fichas que ficaram sem recolher
+        checklist: naoRecolhida ? { ajuste: true, recolhimentoFichas: false } : { ajuste: true },
+      },
+      { transaction },
+    );
+  }
+  return { anterior: atual, ajuste };
+};
+
 // Ajuste rápido pela Visão de Máquinas: capacidade padrão e/ou quantidade de
 // pelúcias que está na máquina agora. A quantidade fica na última
 // movimentação (totalPos), então o ajuste entra como uma movimentação
@@ -810,10 +872,12 @@ export const ajustarQuantidade = async (req, res) => {
 
     const inteiroOuNulo = (valor) =>
       valor === undefined || valor === null || valor === "" ? null : Math.floor(Number(valor));
-    const capacidade = inteiroOuNulo(req.body.capacidadePadrao);
-    const quantidade = inteiroOuNulo(req.body.quantidadeAtual);
-    if (capacidade !== null && (!Number.isFinite(capacidade) || capacidade < 1)) {
-      return res.status(400).json({ error: "A capacidade padrão precisa ser pelo menos 1." });
+    // Máquina que não libera prêmio: capacidade e prêmios ficam sempre 0
+    const semPremio = maquina.entregaPremio === false;
+    const capacidade = semPremio ? 0 : inteiroOuNulo(req.body.capacidadePadrao);
+    const quantidade = semPremio ? 0 : inteiroOuNulo(req.body.quantidadeAtual);
+    if (capacidade !== null && (!Number.isFinite(capacidade) || capacidade < 0)) {
+      return res.status(400).json({ error: "A capacidade padrão não pode ser negativa." });
     }
     if (quantidade !== null && (!Number.isFinite(quantidade) || quantidade < 0)) {
       return res.status(400).json({ error: "A quantidade não pode ser negativa." });
@@ -823,37 +887,13 @@ export const ajustarQuantidade = async (req, res) => {
       if (capacidade !== null && capacidade !== Number(maquina.capacidadePadrao)) {
         await maquina.update({ capacidadePadrao: capacidade }, { transaction });
       }
-      const ultima = await Movimentacao.findOne({
-        where: { maquinaId: maquina.id },
-        order: [["dataColeta", "DESC"]],
+      return registrarAjusteQuantidade({
+        maquina,
+        quantidade,
+        usuarioId: req.usuario.id,
+        observacao: "Ajuste de quantidade pela Visão de Máquinas",
         transaction,
       });
-      const atual = ultima ? Number(ultima.totalPos) || 0 : 0;
-      let ajuste = null;
-      if (quantidade !== null && quantidade !== atual) {
-        const naoRecolhida = ultima?.checklist?.recolhimentoFichas === false;
-        ajuste = await Movimentacao.create(
-          {
-            maquinaId: maquina.id,
-            usuarioId: req.usuario.id,
-            dataColeta: new Date(),
-            totalPre: atual,
-            sairam: 0,
-            abastecidas: 0,
-            totalPos: quantidade,
-            fichas: 0,
-            contadorIn: ultima?.contadorIn ?? null,
-            contadorOut: ultima?.contadorOut ?? null,
-            valorFaturado: 0,
-            tipoOcorrencia: "Ajuste",
-            observacoes: `Ajuste de quantidade pela Visão de Máquinas: ${atual} → ${quantidade}`,
-            // Não zera as fichas que ficaram sem recolher
-            checklist: naoRecolhida ? { ajuste: true, recolhimentoFichas: false } : { ajuste: true },
-          },
-          { transaction },
-        );
-      }
-      return { anterior: atual, ajuste };
     });
 
     res.json({

@@ -424,12 +424,13 @@ export const dashboardRelatorio = async (req, res) => {
         const ultimaMov = ultimaPorMaquinaPerf.get(p.maquina.id);
 
         const estoqueAtual = ultimaMov ? ultimaMov.totalPos : 0;
-        const capacidade = p.maquina.capacidadePadrao || 100;
+        // Capacidade 0 (sem padrão / sem prêmio): ocupação 0, sem dividir por zero
+        const capacidade = Number(p.maquina.capacidadePadrao) || 0;
 
         return {
           nome: p.maquina.nome,
           faturamento: parseFloat(p.faturamento || 0),
-          ocupacao: ((estoqueAtual / capacidade) * 100).toFixed(1),
+          ocupacao: (capacidade > 0 ? (estoqueAtual / capacidade) * 100 : 0).toFixed(1),
         };
       }),
     );
@@ -833,9 +834,10 @@ export const alertasEstoque = async (req, res) => {
       const estoqueAtual = ultimaMovimentacao ? ultimaMovimentacao.totalPos : 0;
       const estoqueMinimo =
         (maquina.capacidadePadrao * maquina.percentualAlertaEstoque) / 100;
-      const percentualAtual = (estoqueAtual / maquina.capacidadePadrao) * 100;
+      const percentualAtual = maquina.capacidadePadrao > 0 ? (estoqueAtual / maquina.capacidadePadrao) * 100 : 0;
 
-      if (estoqueAtual < estoqueMinimo) {
+      // Capacidade 0: sem padrão, nunca alerta estoque baixo
+      if (maquina.capacidadePadrao > 0 && estoqueAtual < estoqueMinimo) {
         alertas.push({
           maquina: {
             id: maquina.id,
