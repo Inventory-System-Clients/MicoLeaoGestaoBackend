@@ -803,6 +803,11 @@ const startServer = async () => {
       const vigiaOffline = () => verificarOffline().catch((e) => console.error("[alerta offline] vigia:", e.message));
       setInterval(vigiaOffline, 2 * 60 * 1000).unref();
       setTimeout(vigiaOffline, 45 * 1000).unref();
+      // Notificação no celular (16/12/2026): a cada 5 min avisa alerta novo
+      // no sino de quem ativou (Alertas → Notificações neste aparelho)
+      const { verificarAlertasPush } = await import("./services/notificacoesPush.js");
+      setInterval(() => verificarAlertasPush(), 5 * 60 * 1000).unref();
+      setTimeout(() => verificarAlertasPush(), 90 * 1000).unref();
       // Configurações (Desenvolvimento → Configurações): mesmo esquema
       const { recarregarConfiguracoes } = await import("./services/configuracoes.js");
       await recarregarConfiguracoes();

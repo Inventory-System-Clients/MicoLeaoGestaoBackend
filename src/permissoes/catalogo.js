@@ -1598,6 +1598,7 @@ export const CATALOGO = [
           "PUT /api/tarefas/:id",
           "PATCH /api/tarefas/ordem",
           "PATCH /api/tarefas/:id/mover",
+          "PATCH /api/tarefas/:id/urgencia",
           "POST /api/tarefas/:id/aceitar",
           "POST /api/tarefas/:id/recusar",
           "POST /api/tarefas/:id/feito",

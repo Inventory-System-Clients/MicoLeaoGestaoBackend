@@ -105,6 +105,13 @@ export const ROTAS_SEMPRE_LIBERADAS = [
   "PUT /api/auth/perfil",
   "GET /api/perfis",
   "GET /api/configuracoes", // valores dos alertas (as telas usam os mesmos)
+  // Notificação no celular: cada um no próprio aparelho (o controller confere alertas)
+  "GET /api/notificacoes-push/chave",
+  "GET /api/notificacoes-push/meu-aparelho",
+  "POST /api/notificacoes-push/inscrever",
+  "PUT /api/notificacoes-push/tipos",
+  "POST /api/notificacoes-push/cancelar",
+  "POST /api/notificacoes-push/testar",
 ];
 
 // Admin e Desenvolvedor sempre; perfil do cadastro marcado como acesso total também
