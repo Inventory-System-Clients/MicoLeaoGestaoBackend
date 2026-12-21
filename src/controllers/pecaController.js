@@ -143,11 +143,13 @@ export const atualizarPeca = async (req, res) => {
   }
 };
 
-// Excluir peça: sem uso, apaga de vez num clique. Se foi usada/quebrada em
-// manutenção (o banco não deixa apagar e o histórico perderia a peça) ou
-// ainda está no carrinho de alguém (o carrinho sumiria junto), não apaga:
-// fica inativa e a resposta diz o que falta para poder apagar.
+// Excluir peça: sem uso, apaga de vez. Se foi usada/quebrada em manutenção
+// ou está no carrinho de alguém, a 1ª chamada só avisa (409 com
+// precisaConfirmar); confirmando (?forcar=1), a peça sai também dessas
+// manutenções (fica anotado no histórico de cada uma) e dos carrinhos.
 export const deletarPeca = async (req, res) => {
+  const forcar = ["1", "true", "sim"].includes(String(req.query?.forcar || "").toLowerCase());
+  let transaction = null;
   try {
     const peca = await Peca.findByPk(req.params.id);
 
@@ -155,13 +157,13 @@ export const deletarPeca = async (req, res) => {
       return res.status(404).json({ error: "Peça não encontrada" });
     }
 
-    const [[usos], [carrinhos]] = await Promise.all([
+    const [[manutencoes], [carrinhos]] = await Promise.all([
       sequelize.query(
-        `SELECT COUNT(*) AS total FROM (
-           SELECT "manutencaoId" FROM manutencao_pecas WHERE "pecaId" = :id
-           UNION
-           SELECT "manutencaoId" FROM manutencao_pecas_quebradas WHERE "pecaId" = :id
-         ) usos`,
+        `SELECT m.id, m.titulo FROM manutencoes m
+          WHERE m.id IN (SELECT "manutencaoId" FROM manutencao_pecas WHERE "pecaId" = :id
+                         UNION
+                         SELECT "manutencaoId" FROM manutencao_pecas_quebradas WHERE "pecaId" = :id)
+          ORDER BY m.titulo`,
         { replacements: { id: peca.id } },
       ),
       sequelize.query(
@@ -172,39 +174,65 @@ export const deletarPeca = async (req, res) => {
         { replacements: { id: peca.id } },
       ),
     ]);
-    const totalUsos = Number(usos[0]?.total || 0);
-    const impedimentos = [];
-    if (totalUsos > 0) {
-      impedimentos.push(
-        `foi usada em ${totalUsos} manutenção(ões) — para apagar, tire a peça dessas manutenções (Manutenção → Detalhes → Excluir na peça)`,
+
+    const avisos = [];
+    if (manutencoes.length > 0) {
+      const nomes = manutencoes.slice(0, 5).map((m) => `"${m.titulo}"`).join(", ");
+      avisos.push(
+        `foi usada em ${manutencoes.length} manutenção(ões) (${nomes}${manutencoes.length > 5 ? "…" : ""}) e sai delas também`,
       );
     }
     if (carrinhos.length > 0) {
-      impedimentos.push(
-        `está no carrinho de ${carrinhos.map((c) => `${c.nome || "funcionário"} (${c.quantidade})`).join(", ")} — devolva antes`,
+      avisos.push(
+        `está no carrinho de ${carrinhos.map((c) => `${c.nome || "funcionário"} (${c.quantidade})`).join(", ")} e sai do carrinho`,
       );
     }
 
-    if (impedimentos.length > 0) {
-      const motivo = `A peça "${peca.nome}" não pode ser apagada: ${impedimentos.join("; ")}.`;
-      if (peca.ativo) {
-        await peca.update({ ativo: false });
-        res.locals.entityId = peca.id;
-        return res.json({
-          message: `${motivo} Ela foi desativada: não aparece mais para uso.`,
-          permanentDelete: false,
-        });
-      }
-      return res.status(400).json({ error: `${motivo} Ela continua inativa.` });
+    if (avisos.length > 0 && !forcar) {
+      return res.status(409).json({
+        precisaConfirmar: true,
+        error: `A peça "${peca.nome}" ${avisos.join("; ")}.`,
+      });
     }
 
-    await peca.destroy();
+    transaction = await sequelize.transaction();
+    if (manutencoes.length > 0) {
+      const evento = {
+        acao: "PECA_EXCLUIDA_CADASTRO",
+        status: null,
+        usuarioId: req.usuario?.id || null,
+        usuarioNome: req.usuario?.nome || null,
+        em: new Date().toISOString(),
+        detalhe: `${peca.nome} foi excluída do cadastro de peças e saiu desta manutenção`,
+      };
+      await sequelize.query(
+        `UPDATE manutencoes
+            SET historico = COALESCE(historico, '[]'::jsonb) || jsonb_build_array(
+                  jsonb_set(CAST(:evento AS jsonb), '{status}', to_jsonb(status)))
+          WHERE id IN (:ids)`,
+        { replacements: { evento: JSON.stringify(evento), ids: manutencoes.map((m) => m.id) }, transaction },
+      );
+      await sequelize.query(`DELETE FROM manutencao_pecas WHERE "pecaId" = :id`, {
+        replacements: { id: peca.id },
+        transaction,
+      });
+      await sequelize.query(`DELETE FROM manutencao_pecas_quebradas WHERE "pecaId" = :id`, {
+        replacements: { id: peca.id },
+        transaction,
+      });
+    }
+    // Carrinho e envios saem junto (cascade no banco)
+    await peca.destroy({ transaction });
+    await transaction.commit();
     res.locals.entityId = req.params.id;
     return res.json({
-      message: `Peça "${peca.nome}" excluída.`,
+      message: `Peça "${peca.nome}" excluída${avisos.length ? " (também das manutenções e carrinhos)" : ""}.`,
       permanentDelete: true,
+      manutencoesAfetadas: manutencoes.length,
+      carrinhosAfetados: carrinhos.length,
     });
   } catch (error) {
+    if (transaction) await transaction.rollback().catch(() => {});
     console.error("Erro ao excluir peça:", error);
     if (error.name === "SequelizeForeignKeyConstraintError") {
       return res.status(400).json({
