@@ -36,6 +36,13 @@ const Malote = sequelize.define(
       field: "loja_id",
       references: { model: "lojas", key: "id" },
     },
+    // Máquina geradora de receita de onde saiu o dinheiro (21/12/2026). Ao
+    // contar, o valor já vai para ela no Registrar Dinheiro.
+    maquinaId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: "maquina_id",
+    },
     status: {
       type: DataTypes.STRING(30),
       allowNull: false,

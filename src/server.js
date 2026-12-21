@@ -151,6 +151,12 @@ const startServer = async () => {
     // Tipo de produto (21/12/2026): todo produto que já existe é Prêmio
     {
       const qi = sequelize.getQueryInterface();
+      // Malote ligado à máquina geradora (21/12/2026)
+      const colunasMalote = await qi.describeTable("malotes").catch(() => null);
+      if (colunasMalote && !colunasMalote.maquina_id) {
+        const { DataTypes } = await import("sequelize");
+        await qi.addColumn("malotes", "maquina_id", { type: DataTypes.UUID, allowNull: true });
+      }
       const colunasProduto = await qi.describeTable("produtos");
       if (!colunasProduto.tipo) {
         const { DataTypes } = await import("sequelize");

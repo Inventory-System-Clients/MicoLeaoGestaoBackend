@@ -725,6 +725,7 @@ Envio.hasMany(Lacre, { foreignKey: "envioId", as: "lacres" });
 
 // Malotes de dinheiro (por loja; usados no Registrar Dinheiro)
 Malote.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
+Malote.belongsTo(Maquina, { foreignKey: "maquinaId", as: "maquina", constraints: false });
 Loja.hasMany(Malote, { foreignKey: "lojaId", as: "malotes" });
 Malote.belongsTo(RegistroDinheiro, { foreignKey: "registroDinheiroId", as: "registroDinheiro" });
 RegistroDinheiro.hasMany(Malote, { foreignKey: "registroDinheiroId", as: "malotes" });

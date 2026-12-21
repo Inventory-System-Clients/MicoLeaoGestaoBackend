@@ -380,7 +380,7 @@ export const conferirMaquina = async (maquinaId, inicio, fim) => {
 
   const malotes = await Malote.findAll({
     where: { lojaId: maquina.lojaId, status: "CONTADO", registroDinheiroId: null },
-    attributes: ["id", "numeroLacre", "numeroMalote", "valorContado", "dataRecolhimento", "dataContagem"],
+    attributes: ["id", "numeroLacre", "numeroMalote", "valorContado", "dataRecolhimento", "dataContagem", "maquinaId"],
     order: [["dataContagem", "ASC"], ["numeroLacre", "ASC"]],
     raw: true,
   });
@@ -1092,6 +1092,7 @@ const registroDinheiroController = {
             maloteIds,
             lojaId: loja,
             registroId: registro.id,
+            maquinaId: ehRegistroTotalLoja ? null : maquina || null,
             transaction,
           });
         }

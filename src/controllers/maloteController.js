@@ -1,6 +1,6 @@
 import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
-import { Malote, Loja, Usuario } from "../models/index.js";
+import { Malote, Loja, Maquina, Usuario } from "../models/index.js";
 import { temAcao } from "../permissoes/acessos.js";
 import { sincronizarTarefasDoMalote } from "../services/agendaSincronizar.js";
 import { rotuloMalote } from "../utils/malote.js";
@@ -99,6 +99,7 @@ const serializar = (malote, nomes, usuario) => {
     ...json,
     valorContado: json.valorContado === null || json.valorContado === undefined ? null : Number(json.valorContado),
     lojaNome: json.loja?.nome || null,
+    maquinaRotulo: rotuloMaquina(json.maquina),
     recolhimento: pessoas(json.recolhimentoIds),
     contagem: pessoas(json.contagemIds),
     recolhidoPorNome: json.recolhidoPorId ? nomes.get(String(json.recolhidoPorId)) || null : null,
@@ -115,7 +116,30 @@ const serializar = (malote, nomes, usuario) => {
   };
 };
 
-const incluirLoja = [{ model: Loja, as: "loja", attributes: ["id", "nome"] }];
+const incluirLoja = [
+  { model: Loja, as: "loja", attributes: ["id", "nome"] },
+  { model: Maquina, as: "maquina", attributes: ["id", "codigo", "nome", "categoriaGeradora"], required: false },
+];
+
+// Máquinas que geram receita (trocadora/Blynk e máquina/Vending Pago): o
+// malote diz de qual delas é o dinheiro
+const whereGeradora = { ativo: true, geradoraReceita: true, excluidaEm: null };
+const rotuloMaquina = (m) => (m ? [m.codigo, m.nome].filter(Boolean).join(" · ") : null);
+
+// Máquina do malote: precisa ser geradora da loja. Loja com geradora exige
+// escolher (com uma só, vai ela).
+const lerMaquina = async (maquinaId, lojaId) => {
+  const geradoras = await Maquina.findAll({ where: { ...whereGeradora, lojaId }, attributes: ["id"] });
+  if (maquinaId) {
+    if (!geradoras.some((m) => String(m.id) === String(maquinaId))) {
+      throw erro(400, "Essa máquina não é uma geradora de receita desta loja.");
+    }
+    return String(maquinaId);
+  }
+  if (geradoras.length === 1) return String(geradoras[0].id);
+  if (geradoras.length > 1) throw erro(400, "Escolha de qual máquina é o dinheiro do malote.");
+  return null;
+};
 
 const carregar = async (id) => {
   const malote = await Malote.findByPk(id, { include: incluirLoja });
@@ -173,11 +197,16 @@ export const listar = async (req, res) => {
 // GET /malotes/opcoes — lojas e pessoas para o cadastro
 export const opcoes = async (req, res) => {
   try {
-    const [lojas, usuarios] = await Promise.all([
+    const [lojas, usuarios, maquinas] = await Promise.all([
       Loja.findAll({ where: { ativo: true }, attributes: ["id", "nome", "tipo"], order: [["nome", "ASC"]] }),
       Usuario.findAll({ where: { ativo: true }, attributes: ["id", "nome", "role"], order: [["nome", "ASC"]] }),
+      Maquina.findAll({
+        where: { ...whereGeradora, lojaId: { [Op.ne]: null } },
+        attributes: ["id", "codigo", "nome", "lojaId", "categoriaGeradora"],
+        order: [["codigo", "ASC"]],
+      }),
     ]);
-    res.json({ lojas, usuarios });
+    res.json({ lojas, usuarios, maquinas });
   } catch (e) {
     responderErro(res, e, "carregar opções de malote");
   }
@@ -192,6 +221,7 @@ export const criar = async (req, res) => {
     const contagemIds = await lerPessoas(req.body.contagemIds, "a contagem");
     const loja = req.body.lojaId ? await Loja.findByPk(req.body.lojaId, { attributes: ["id"] }) : null;
     if (!loja) throw erro(400, "Escolha a loja do malote.");
+    const maquinaId = await lerMaquina(req.body.maquinaId, loja.id);
     await garantirLacresLivres(lacres);
 
     const criados = await sequelize.transaction(async (transaction) => {
@@ -200,6 +230,7 @@ export const criar = async (req, res) => {
           numeroLacre,
           numeroMalote: numeroMaloteDoLacre(req.body, numeroLacre),
           lojaId: loja.id,
+          maquinaId,
           dataRecolhimento,
           dataContagem,
           recolhimentoIds,
@@ -249,6 +280,10 @@ export const editar = async (req, res) => {
       if (!loja) throw erro(400, "Loja não encontrada.");
       lojaId = loja.id;
     }
+    // Já no registro: a máquina fica (é a do registro de dinheiro)
+    const maquinaId = noRegistro
+      ? malote.maquinaId
+      : await lerMaquina(req.body.maquinaId !== undefined ? req.body.maquinaId : lojaId === malote.lojaId ? malote.maquinaId : null, lojaId);
     await garantirLacresLivres([numeroLacre], malote.id);
 
     await sequelize.transaction(async (transaction) => {
@@ -257,6 +292,7 @@ export const editar = async (req, res) => {
           numeroLacre,
           numeroMalote: req.body.numeroMalote !== undefined ? lerNumeroMalote(req.body.numeroMalote) : malote.numeroMalote,
           lojaId,
+          maquinaId,
           dataRecolhimento,
           dataContagem,
           recolhimentoIds,
@@ -391,11 +427,12 @@ export const disponiveis = async (req, res) => {
 
 // Usado no Registrar Dinheiro: liga os malotes contados da loja ao registro.
 // Devolve quantos foram ligados; ignora os que não estão mais disponíveis.
-export const vincularMalotesAoRegistro = async ({ maloteIds, lojaId, registroId, transaction }) => {
+// O malote passa a ser da máquina do registro (se o registro é de uma máquina).
+export const vincularMalotesAoRegistro = async ({ maloteIds, lojaId, registroId, maquinaId, transaction }) => {
   const ids = [...new Set((Array.isArray(maloteIds) ? maloteIds : []).filter(Boolean).map(String))];
   if (!ids.length) return 0;
   const [quantidade] = await Malote.update(
-    { status: "NO_REGISTRO", registroDinheiroId: registroId },
+    { status: "NO_REGISTRO", registroDinheiroId: registroId, ...(maquinaId ? { maquinaId } : {}) },
     { where: { id: ids, lojaId, status: "CONTADO", registroDinheiroId: null }, transaction },
   );
   return quantidade;
