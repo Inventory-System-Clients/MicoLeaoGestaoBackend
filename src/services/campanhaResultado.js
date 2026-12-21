@@ -14,8 +14,6 @@ import { Op } from "sequelize";
 import {
   Movimentacao,
   MovimentacaoProduto,
-  VendPagoTerminal,
-  VendPagoFaturamentoDia,
   BlynkLeituraDiaria,
   GastoVariavel,
   RegistroPonto,
@@ -25,6 +23,7 @@ import {
   calcularCustoMedioProdutos,
   custoUnitarioNaData,
 } from "./custoProdutoService.js";
+import { linhasDaMaquina, somarPorDia } from "./vendPagoNomes.js";
 import { buscarHistoricoCotacao, converterParaReal } from "./cotacaoService.js";
 import { montarEspelho, somarDias, valorDaHora } from "../utils/ponto.js";
 import { diaBrasilia, hojeBrasilia } from "../utils/dataBrasilia.js";
@@ -45,19 +44,13 @@ export const periodoDaMaquina = (campanha, item) => {
 };
 
 const receitaVendPago = async (maquinaId, inicio, fim) => {
-  const terminal = await VendPagoTerminal.findOne({ where: { maquinaId } });
-  if (!terminal) return null;
-  const dias = await VendPagoFaturamentoDia.findAll({
-    where: { dia: { [Op.between]: [inicio, fim] }, [Op.or]: [{ tid: terminal.tid }, { nome: terminal.nome }] },
-    raw: true,
-  });
-  if (!dias.length) return null;
-  const porDia = new Map();
-  for (const d of dias) porDia.set(d.dia, d); // um por dia (tid ou nome)
+  const achado = await linhasDaMaquina(maquinaId, inicio, fim);
+  if (!achado || !achado.linhas.length) return null;
+  const porDia = somarPorDia(achado.linhas);
   const total = [...porDia.values()].reduce((s, d) => s + Number(d.total || 0), 0) / 100;
   const valoresPorDia = {};
-  for (const [dia, d] of porDia) valoresPorDia[String(dia).slice(0, 10)] = dinheiro(Number(d.total || 0) / 100);
-  return { valor: dinheiro(total), fonte: "VENDPAGO", detalhe: `VendPago (${terminal.nome}) · ${porDia.size} dia(s)`, porDia: valoresPorDia };
+  for (const [dia, d] of porDia) valoresPorDia[dia] = dinheiro(Number(d.total || 0) / 100);
+  return { valor: dinheiro(total), fonte: "VENDPAGO", detalhe: `VendPago (${achado.rotulo}) · ${porDia.size} dia(s)`, porDia: valoresPorDia };
 };
 
 const receitaBlynk = async (maquinaId, inicio, fim) => {

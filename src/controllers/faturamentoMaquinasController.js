@@ -3,8 +3,7 @@
 // Mês atual: do dia 1 até agora. Comparação: mês passado, dias 1 até "ontem"
 // inteiros + o mesmo dia até a mesma hora (quanto do dia costuma entrar até
 // essa hora, pelas últimas vendas guardadas). Horário de Brasília.
-import { Op } from "sequelize";
-import { Loja, Maquina, VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
+import { linhasDoTotal } from "../services/vendPagoNomes.js";
 import { faturamentoTrocadorasMesAteHoje } from "./blynkController.js";
 import { fracaoDoDiaAte } from "../services/vendasMaquinas.js";
 
@@ -38,25 +37,8 @@ const periodos = () => {
 // Vending Pago (valores em centavos). Com shopping: só os terminais ligados a
 // máquinas de lojas daquele shopping. fracaoUltimo: quanto do último dia conta.
 const vendPagoNoPeriodo = async ({ inicio, fim }, shoppingId, fracaoUltimo = 1) => {
-  const where = { dia: { [Op.between]: [inicio, fim] } };
-  if (shoppingId) {
-    const terminais = await VendPagoTerminal.findAll({
-      attributes: ["tid"],
-      include: [
-        {
-          model: Maquina,
-          as: "maquina",
-          attributes: [],
-          required: true,
-          include: [{ model: Loja, as: "loja", attributes: [], required: true, where: { shoppingId } }],
-        },
-      ],
-      raw: true,
-    });
-    if (!terminais.length) return 0;
-    where.tid = { [Op.in]: terminais.map((t) => t.tid) };
-  }
-  const linhas = await VendPagoFaturamentoDia.findAll({ where, attributes: ["dia", "total"], raw: true });
+  // Nomes sem terminal só entram se ligados naquele mês (services/vendPagoNomes.js)
+  const linhas = await linhasDoTotal({ inicio, fim }, shoppingId);
   const total = linhas.reduce((s, l) => s + Number(l.total || 0) * (l.dia === fim ? fracaoUltimo : 1), 0);
   return dinheiro(total / 100);
 };

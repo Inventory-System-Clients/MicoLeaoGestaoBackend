@@ -1,7 +1,8 @@
 import { Op } from "sequelize";
 import { sequelize } from "../database/connection.js";
 import { guardarVendas } from "../services/vendasMaquinas.js";
-import { Loja, LogAtividade, Maquina, Usuario, VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
+import { Loja, LogAtividade, Maquina, Usuario, VendPagoFaturamentoDia, VendPagoNome, VendPagoTerminal } from "../models/index.js";
+import { linhaConta, vinculoDaLinha, vinculosDosNomes } from "../services/vendPagoNomes.js";
 
 // Tela Vending Pago (terminais do VendTEF). O sistema NÃO entra no portal da
 // VendPago: quem traz os dados é o atalho (favorito) que o admin clica estando
@@ -125,7 +126,7 @@ export const painel = async (req, res) => {
     const mesAnt = mesAnterior(hj);
     const desde = `${mesAnt}-01`;
 
-    const [terminais, linhas, maquinas, importacao] = await Promise.all([
+    const [terminais, linhas, maquinas, importacao, vinculos] = await Promise.all([
       VendPagoTerminal.findAll({
         include: [
           {
@@ -140,17 +141,36 @@ export const painel = async (req, res) => {
       VendPagoFaturamentoDia.findAll({ where: { dia: { [Op.gte]: desde } }, raw: true }),
       maquinasGeradoras(),
       ultimaImportacao(),
+      vinculosDosNomes({ inicio: desde, fim: hj }),
     ]);
 
+    // Nome sem terminal ligado (no mês) a uma máquina que tem terminal:
+    // o valor aparece nesse terminal
+    const tidPorMaquina = new Map(terminais.filter((t) => t.maquinaId).map((t) => [t.maquinaId, t.tid]));
+    const codigoPorMaquina = new Map(maquinas.map((m) => [m.id, m.codigo]));
     const porTid = new Map();
     const semTerminal = new Map();
     for (const l of linhas) {
-      if (l.tid == null) {
-        semTerminal.set(l.nome, (semTerminal.get(l.nome) || 0) + l.total);
-        continue;
+      let tid = l.tid;
+      if (tid == null) {
+        const mesLinha = l.dia.slice(0, 7);
+        const chave = `${mesLinha}|${l.nome}`;
+        const v = vinculoDaLinha(l, vinculos);
+        const item = semTerminal.get(chave) || {
+          nome: l.nome,
+          mes: mesLinha,
+          total: 0,
+          maquinaId: v?.maquinaId || null,
+          maquinaCodigo: v?.maquinaId ? codigoPorMaquina.get(v.maquinaId) || "máquina" : null,
+          noTotal: Boolean(v?.noTotal),
+        };
+        item.total += l.total;
+        semTerminal.set(chave, item);
+        tid = v?.maquinaId ? tidPorMaquina.get(v.maquinaId) ?? null : null;
+        if (tid == null) continue;
       }
-      if (!porTid.has(l.tid)) porTid.set(l.tid, []);
-      porTid.get(l.tid).push(l);
+      if (!porTid.has(tid)) porTid.set(tid, []);
+      porTid.get(tid).push(l);
     }
 
     const resumo = (lista) => ({
@@ -174,9 +194,10 @@ export const painel = async (req, res) => {
       mesAnterior: mesAnt,
       importacao,
       contagem: { ...contagem, total: lista.length, online: lista.filter((t) => t.conexao === "online").length },
-      totais: resumo(linhas),
+      // Nomes sem terminal só entram se ligados no mês deles
+      totais: resumo(linhas.filter((l) => linhaConta(l, vinculos))),
       terminais: lista,
-      relatorioSemTerminal: [...semTerminal.entries()].map(([nome, total]) => ({ nome, total })),
+      relatorioSemTerminal: [...semTerminal.values()].sort((a, b) => b.mes.localeCompare(a.mes) || b.total - a.total),
       maquinas: maquinas.map((m) => ({
         id: m.id,
         codigo: m.codigo,
@@ -198,9 +219,23 @@ export const faturamento = async (req, res) => {
     const inicio = diaIso(req.query.inicio) || inicioDoMes(hj);
     const fim = diaIso(req.query.fim) || hj;
     if (fim < inicio) throw new ErroVendPago("O fim não pode ser antes do início.");
-    const where = { dia: { [Op.between]: [inicio, fim] } };
-    if (req.query.tid) where.tid = inteiro(req.query.tid);
-    const linhas = await VendPagoFaturamentoDia.findAll({ where, raw: true, order: [["dia", "ASC"]] });
+    const [todas, vinculos] = await Promise.all([
+      VendPagoFaturamentoDia.findAll({ where: { dia: { [Op.between]: [inicio, fim] } }, raw: true, order: [["dia", "ASC"]] }),
+      vinculosDosNomes({ inicio, fim }),
+    ]);
+    let linhas;
+    if (req.query.tid) {
+      // O terminal e os nomes sem terminal ligados (no mês) à máquina dele
+      const tid = inteiro(req.query.tid);
+      const terminal = await VendPagoTerminal.findByPk(tid, { attributes: ["tid", "maquinaId"] });
+      linhas = todas.filter((l) => {
+        if (l.tid != null) return l.tid === tid;
+        const v = vinculoDaLinha(l, vinculos);
+        return Boolean(terminal?.maquinaId && v?.maquinaId === terminal.maquinaId);
+      });
+    } else {
+      linhas = todas.filter((l) => linhaConta(l, vinculos));
+    }
 
     const porDia = new Map();
     for (const l of linhas) {
@@ -401,6 +436,46 @@ export const ligarMaquina = async (req, res) => {
   }
 };
 
+// PUT /api/vendpago/nomes  { nome, mes: "AAAA-MM", maquinaId?, noTotal? }
+// Decide o que fazer com um nome do relatório sem terminal, SÓ naquele mês.
+// Sem maquinaId e sem noTotal: volta ao padrão (fica fora dos totais).
+export const vincularNome = async (req, res) => {
+  try {
+    const nome = texto(req.body?.nome, 150);
+    const mes = /^\d{4}-\d{2}$/.test(String(req.body?.mes || "")) ? req.body.mes : null;
+    if (!nome || !mes) throw new ErroVendPago("Informe o nome e o mês.");
+    const existe = await VendPagoFaturamentoDia.findOne({
+      where: { nome, tid: null, dia: { [Op.between]: [`${mes}-01`, fimDoMes(mes)] } },
+      attributes: ["id"],
+    });
+    if (!existe) throw new ErroVendPago("Esse nome não tem faturamento sem terminal nesse mês.", 404);
+    const maquinaId = req.body?.maquinaId || null;
+    const noTotal = !maquinaId && Boolean(req.body?.noTotal);
+    if (maquinaId) {
+      const maquina = await Maquina.findByPk(maquinaId, { attributes: ["id", "geradoraReceita", "ativo"] });
+      if (!maquina || !maquina.ativo) throw new ErroVendPago("Máquina não encontrada.");
+      if (!maquina.geradoraReceita) throw new ErroVendPago("Escolha uma máquina que gera dinheiro.");
+    }
+    if (maquinaId || noTotal) {
+      const [registro] = await VendPagoNome.findOrCreate({ where: { nome, mes }, defaults: { maquinaId, noTotal } });
+      await registro.update({ maquinaId, noTotal });
+    } else {
+      await VendPagoNome.destroy({ where: { nome, mes } });
+    }
+    await LogAtividade.create({
+      usuarioId: req.usuario.id,
+      acao: "VINCULAR_NOME_VENDPAGO",
+      entidade: "VendPagoNome",
+      entidadeId: null,
+      detalhes: { nome, mes, maquinaId, noTotal },
+      ip: req.ip,
+    });
+    res.json({ ok: true, nome, mes, maquinaId, noTotal });
+  } catch (err) {
+    responderErro(res, err, "vincular o nome do relatório");
+  }
+};
+
 // Login do portal VendPago guardado no Render (VENDPAGO_USUARIO / VENDPAGO_SENHA),
 // só para a pessoa copiar e entrar à mão no navegador. O sistema nunca usa
 // essa senha para entrar sozinho.
@@ -431,4 +506,4 @@ export const copiarSenha = async (req, res) => {
   }
 };
 
-export default { painel, faturamento, importar, ligarMaquina, acesso, copiarSenha };
+export default { painel, faturamento, importar, ligarMaquina, vincularNome, acesso, copiarSenha };

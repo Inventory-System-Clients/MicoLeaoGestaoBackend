@@ -1711,7 +1711,7 @@ export const CATALOGO = [
       {
         chave: "vendpago.vincular",
         nome: "Vending Pago: ligar terminal a uma máquina",
-        rotas: ["PUT /api/vendpago/terminais/:tid/maquina"],
+        rotas: ["PUT /api/vendpago/terminais/:tid/maquina", "PUT /api/vendpago/nomes"],
         requer: ["vendpago.ver"],
       },
       {

@@ -105,6 +105,7 @@ import BlynkLeituraDiaria from "./BlynkLeituraDiaria.js";
 import VendaMaquina from "./VendaMaquina.js";
 import VendPagoTerminal from "./VendPagoTerminal.js";
 import VendPagoFaturamentoDia from "./VendPagoFaturamentoDia.js";
+import VendPagoNome from "./VendPagoNome.js";
 import WhatsappConfig from "./WhatsappConfig.js";
 import AlertaOffline from "./AlertaOffline.js";
 import PushInscricao from "./PushInscricao.js";
@@ -146,6 +147,7 @@ Shopping.hasMany(Loja, { foreignKey: "shoppingId", as: "lojas" });
 Loja.belongsTo(Shopping, { foreignKey: "shoppingId", as: "shopping" });
 BlynkLeituraDiaria.belongsTo(Loja, { foreignKey: "lojaId", as: "loja" });
 VendPagoTerminal.belongsTo(Maquina, { foreignKey: "maquinaId", as: "maquina", constraints: false });
+VendPagoNome.belongsTo(Maquina, { foreignKey: "maquinaId", as: "maquina", constraints: false });
 ProjetoLoja.belongsTo(Shopping, { foreignKey: "shoppingId", as: "shopping" });
 // Documentos em PDF (contrato da loja, documentos do projeto)
 Documento.belongsTo(Usuario, { foreignKey: "enviadoPorId", as: "enviadoPor" });
@@ -913,6 +915,7 @@ export {
   VendaMaquina,
   VendPagoTerminal,
   VendPagoFaturamentoDia,
+  VendPagoNome,
   Shopping,
   Documento,
   RoteiroUsuario,

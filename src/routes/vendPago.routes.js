@@ -12,5 +12,6 @@ router.post("/importar", autenticar, autorizarRole("ADMIN"), vendPagoController.
 router.get("/acesso", autenticar, autorizarRole("ADMIN"), vendPagoController.acesso);
 router.post("/acesso/senha", autenticar, autorizarRole("ADMIN"), vendPagoController.copiarSenha);
 router.put("/terminais/:tid/maquina", autenticar, autorizarRole("ADMIN"), vendPagoController.ligarMaquina);
+router.put("/nomes", autenticar, autorizarRole("ADMIN"), vendPagoController.vincularNome);
 
 export default router;

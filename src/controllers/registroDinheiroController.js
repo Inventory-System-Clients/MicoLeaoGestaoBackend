@@ -20,7 +20,7 @@ import {
   custoUnitarioNaData,
 } from "../services/custoProdutoService.js";
 import { limitesDe, restringirPeriodo } from "../permissoes/limites.js";
-import { VendPagoFaturamentoDia, VendPagoTerminal } from "../models/index.js";
+import { linhasDaMaquina, somarPorDia } from "../services/vendPagoNomes.js";
 import { faturamentoTrocadoraNoPeriodo } from "./blynkController.js";
 
 const inicioDoDia = (data) =>
@@ -279,23 +279,15 @@ const hojeBrasilia = () =>
 const dinheiro2 = (v) => Number(Number(v || 0).toFixed(2));
 
 const faturamentoVendPago = async (maquinaId, inicio, fim) => {
-  const terminal = await VendPagoTerminal.findOne({ where: { maquinaId } });
-  if (!terminal) return null;
-  const dias = await VendPagoFaturamentoDia.findAll({
-    where: {
-      dia: { [Op.between]: [inicio, fim] },
-      [Op.or]: [{ tid: terminal.tid }, { nome: terminal.nome }],
-    },
-    raw: true,
-  });
-  const porDia = new Map();
-  for (const d of dias) porDia.set(d.dia, d); // um por dia (tid ou nome)
+  const achado = await linhasDaMaquina(maquinaId, inicio, fim);
+  if (!achado) return null;
+  const porDia = somarPorDia(achado.linhas);
   const soma = (campo) => [...porDia.values()].reduce((t, d) => t + Number(d[campo] || 0), 0) / 100;
   const ate = fim < hojeBrasilia() ? fim : hojeBrasilia();
   const diasNoPeriodo = ate >= inicio ? diasEntre(inicio, ate) : 0;
   return {
-    terminal: terminal.nome,
-    atualizadoEm: terminal.importadoEm || null,
+    terminal: achado.rotulo,
+    atualizadoEm: achado.atualizadoEm,
     dinheiro: dinheiro2(soma("dinheiro")),
     credito: dinheiro2(soma("credito")),
     debito: dinheiro2(soma("debito")),
