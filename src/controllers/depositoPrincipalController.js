@@ -48,7 +48,7 @@ export const resumoDeposito = async (req, res) => {
       }),
       Insumo.findAll({
         where: { ativo: true },
-        attributes: ["id", "nome", "unidade", "quantidadeEstoque", "estoqueMinimo", "custoUnitarioUltimo", "subcategoria"],
+        attributes: ["id", "nome", "unidade", "quantidadeEstoque", "estoqueMinimo", "custoUnitarioUltimo"],
         order: [["nome", "ASC"]],
       }),
       Peca.findAll({
