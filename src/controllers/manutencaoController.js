@@ -1890,6 +1890,59 @@ export const pedirCompraPecaManutencao = executarAcao("pedir compra de peça na"
   };
 });
 
+// Tirar uma peça já registrada da manutenção (lançada por engano): a peça
+// usada volta para o carrinho de quem usou (foi de lá que ela saiu) e a peça
+// quebrada sai do saldo "quebrada" da peça. Fica no histórico da manutenção.
+export const removerPecaUsadaManutencao = executarAcao("tirar peça usada da", async ({ manutencao, req, transaction }) => {
+  const uso = await ManutencaoPeca.findOne({
+    where: { id: req.params.itemId, manutencaoId: manutencao.id },
+    include: [
+      { model: Peca, as: "peca", attributes: ["id", "nome"] },
+      { model: Usuario, as: "usuario", attributes: ["id", "nome"] },
+    ],
+    transaction,
+  });
+  if (!uso) return { erro: "Essa peça não está registrada nessa manutenção.", status: 404 };
+  const quantidade = Number(uso.quantidade) || 0;
+  let devolvida = "";
+  if (uso.usuarioId && uso.pecaId && quantidade > 0) {
+    const [estoque] = await EstoquePecaFuncionario.findOrCreate({
+      where: { funcionarioId: uso.usuarioId, pecaId: uso.pecaId },
+      defaults: { funcionarioId: uso.usuarioId, pecaId: uso.pecaId, quantidade: 0 },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    await estoque.update({ quantidade: (Number(estoque.quantidade) || 0) + quantidade }, { transaction });
+    devolvida = ` — voltou para o carrinho de ${uso.usuario?.nome || "quem usou"}`;
+  }
+  await uso.destroy({ transaction });
+  return {
+    dados: {},
+    evento: eventoHistorico(req.usuario, "PECA_USADA_REMOVIDA", manutencao.status, `${quantidade}× ${uso.peca?.nome || "peça"}${devolvida}`),
+  };
+});
+
+export const removerPecaQuebradaManutencao = executarAcao("tirar peça quebrada da", async ({ manutencao, req, transaction }) => {
+  const quebra = await ManutencaoPecaQuebrada.findOne({
+    where: { id: req.params.itemId, manutencaoId: manutencao.id },
+    transaction,
+  });
+  if (!quebra) return { erro: "Essa peça quebrada não está registrada nessa manutenção.", status: 404 };
+  const quantidade = Number(quebra.quantidade) || 0;
+  const peca = quebra.pecaId ? await Peca.findByPk(quebra.pecaId, { transaction, lock: transaction.LOCK.UPDATE }) : null;
+  if (peca) {
+    await peca.update(
+      { quantidadeQuebrada: Math.max(0, (Number(peca.quantidadeQuebrada) || 0) - quantidade) },
+      { transaction },
+    );
+  }
+  await quebra.destroy({ transaction });
+  return {
+    dados: {},
+    evento: eventoHistorico(req.usuario, "PECA_QUEBRADA_REMOVIDA", manutencao.status, `${quantidade}× ${peca?.nome || "peça"} quebrada`),
+  };
+});
+
 // Excluir manutenção (Admin/Dev ou quem tem "manutencao.excluir"): desfaz o
 // que ela fez — peças usadas voltam para o carrinho de quem usou, peças
 // quebradas saem da conta da peça, gastos lançados por ela saem da loja,

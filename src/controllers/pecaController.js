@@ -143,6 +143,10 @@ export const atualizarPeca = async (req, res) => {
   }
 };
 
+// Excluir peça: sem uso, apaga de vez num clique. Se foi usada/quebrada em
+// manutenção (o banco não deixa apagar e o histórico perderia a peça) ou
+// ainda está no carrinho de alguém (o carrinho sumiria junto), não apaga:
+// fica inativa e a resposta diz o que falta para poder apagar.
 export const deletarPeca = async (req, res) => {
   try {
     const peca = await Peca.findByPk(req.params.id);
@@ -151,40 +155,60 @@ export const deletarPeca = async (req, res) => {
       return res.status(404).json({ error: "Peça não encontrada" });
     }
 
-    if (!peca.ativo) {
-      // Peça usada em manutenção não pode sumir (o banco não deixa e o
-      // histórico da manutenção perderia a peça): fica só inativa
-      const [usos] = await sequelize.query(
-        `SELECT (SELECT COUNT(DISTINCT "manutencaoId") FROM manutencao_pecas WHERE "pecaId" = :id)
-              + (SELECT COUNT(DISTINCT "manutencaoId") FROM manutencao_pecas_quebradas WHERE "pecaId" = :id) AS total`,
-        { replacements: { id: peca.id } }
+    const [[usos], [carrinhos]] = await Promise.all([
+      sequelize.query(
+        `SELECT COUNT(*) AS total FROM (
+           SELECT "manutencaoId" FROM manutencao_pecas WHERE "pecaId" = :id
+           UNION
+           SELECT "manutencaoId" FROM manutencao_pecas_quebradas WHERE "pecaId" = :id
+         ) usos`,
+        { replacements: { id: peca.id } },
+      ),
+      sequelize.query(
+        `SELECT u.nome, e.quantidade FROM estoque_pecas_funcionario e
+           LEFT JOIN usuarios u ON u.id = e."funcionarioId"
+          WHERE e."pecaId" = :id AND e.quantidade > 0
+          ORDER BY u.nome`,
+        { replacements: { id: peca.id } },
+      ),
+    ]);
+    const totalUsos = Number(usos[0]?.total || 0);
+    const impedimentos = [];
+    if (totalUsos > 0) {
+      impedimentos.push(
+        `foi usada em ${totalUsos} manutenção(ões) — para apagar, tire a peça dessas manutenções (Manutenção → Detalhes → Excluir na peça)`,
       );
-      const totalUsos = Number(usos[0]?.total || 0);
-      if (totalUsos > 0) {
-        return res.status(400).json({
-          error: `A peça "${peca.nome}" foi usada em ${totalUsos} manutenção(ões) e não pode ser apagada, para não perder esse histórico. Ela continua inativa: não aparece na lista de peças ativas nem para uso.`,
-        });
-      }
-      await peca.destroy();
-      res.locals.entityId = req.params.id;
-      return res.json({
-        message: "Peça excluída permanentemente com sucesso",
-        permanentDelete: true,
-      });
+    }
+    if (carrinhos.length > 0) {
+      impedimentos.push(
+        `está no carrinho de ${carrinhos.map((c) => `${c.nome || "funcionário"} (${c.quantidade})`).join(", ")} — devolva antes`,
+      );
     }
 
-    await peca.update({ ativo: false });
-    res.locals.entityId = peca.id;
-    res.json({
-      message:
-        "Peça desativada com sucesso. Clique novamente para excluir permanentemente.",
-      permanentDelete: false,
+    if (impedimentos.length > 0) {
+      const motivo = `A peça "${peca.nome}" não pode ser apagada: ${impedimentos.join("; ")}.`;
+      if (peca.ativo) {
+        await peca.update({ ativo: false });
+        res.locals.entityId = peca.id;
+        return res.json({
+          message: `${motivo} Ela foi desativada: não aparece mais para uso.`,
+          permanentDelete: false,
+        });
+      }
+      return res.status(400).json({ error: `${motivo} Ela continua inativa.` });
+    }
+
+    await peca.destroy();
+    res.locals.entityId = req.params.id;
+    return res.json({
+      message: `Peça "${peca.nome}" excluída.`,
+      permanentDelete: true,
     });
   } catch (error) {
     console.error("Erro ao excluir peça:", error);
     if (error.name === "SequelizeForeignKeyConstraintError") {
       return res.status(400).json({
-        error: "Essa peça tem registros ligados a ela e não pode ser apagada. Ela continua inativa.",
+        error: "Essa peça tem registros ligados a ela e não pode ser apagada.",
       });
     }
     res.status(500).json({ error: "Erro ao excluir peça" });

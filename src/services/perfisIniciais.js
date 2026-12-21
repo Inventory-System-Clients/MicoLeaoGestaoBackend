@@ -106,6 +106,11 @@ export const PERMISSOES_NOVAS = [
       ),
     ),
   },
+  {
+    id: "2026-12-21-remover-peca-manutencao",
+    // Tirar peça usada/quebrada já registrada: quem gerencia manutenção (Cadastro)
+    acoes: { "manutencao.removerPecaRegistrada": ["FUNCIONARIO_CADASTRO"] },
+  },
 ];
 
 const aplicarPermissoesNovas = async () => {

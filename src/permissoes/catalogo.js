@@ -1277,6 +1277,12 @@ export const CATALOGO = [
         requer: ["manutencao.ver"],
       },
       {
+        chave: "manutencao.removerPecaRegistrada",
+        nome: "Tirar peça usada ou quebrada já registrada na manutenção (a usada volta para o carrinho de quem usou)",
+        rotas: ["DELETE /api/manutencoes/:id/pecas/:itemId", "DELETE /api/manutencoes/:id/pecas-quebradas/:itemId"],
+        requer: ["manutencao.ver"],
+      },
+      {
         chave: "manutencao.registrarPecaQuebrada",
         nome: "Registrar peça quebrada na manutenção",
         rotas: ["POST /api/manutencoes/:id/pecas-quebradas"],

@@ -27,6 +27,8 @@ import {
   removerPecaNecessariaManutencao,
   pedirCompraPecaManutencao,
   excluirManutencao,
+  removerPecaUsadaManutencao,
+  removerPecaQuebradaManutencao,
 } from "../controllers/manutencaoController.js";
 import {
   autenticar,
@@ -116,6 +118,19 @@ router.post(
   "/:id/pecas-quebradas",
   registrarLog("REGISTRAR_PECA_QUEBRADA", "ManutencaoPecaQuebrada"),
   registrarPecaQuebradaManutencao,
+);
+// Tirar peça já registrada (usada volta ao carrinho; quebrada sai do saldo quebrado)
+router.delete(
+  "/:id/pecas/:itemId",
+  autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"),
+  registrarLog("REMOVER_PECA_USADA", "ManutencaoPeca"),
+  removerPecaUsadaManutencao,
+);
+router.delete(
+  "/:id/pecas-quebradas/:itemId",
+  autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"),
+  registrarLog("REMOVER_PECA_QUEBRADA", "ManutencaoPecaQuebrada"),
+  removerPecaQuebradaManutencao,
 );
 
 export default router;
