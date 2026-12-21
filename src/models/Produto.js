@@ -33,6 +33,13 @@ const Produto = sequelize.define(
       allowNull: true,
       comment: "Ex: Pelúcia, Boneco, Chaveiro",
     },
+    // Tipo (21/12/2026): "Prêmio" (vai nas máquinas), "Limpeza"... — nome de
+    // tipos_produto. Telas de máquina só mostram Prêmio.
+    tipo: {
+      type: DataTypes.STRING(40),
+      allowNull: false,
+      defaultValue: "Prêmio",
+    },
     subcategoria: {
       type: DataTypes.STRING(50),
       allowNull: true,

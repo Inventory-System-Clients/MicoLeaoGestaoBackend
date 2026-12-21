@@ -318,13 +318,17 @@ export const CATALOGO = [
       {
         chave: "produtos.ver",
         nome: "Ver produtos",
-        rotas: ["GET /api/produtos", "GET /api/produtos/categorias", "GET /api/produtos/subcategorias", "GET /api/produtos/:id"],
+        rotas: ["GET /api/produtos", "GET /api/produtos/categorias", "GET /api/produtos/subcategorias", "GET /api/produtos/tipos", "GET /api/produtos/:id"],
         telas: ["/produtos"],
       },
       {
         chave: "produtos.categorias",
         nome: "Cadastrar, renomear e excluir categorias e subcategorias de produto",
         rotas: [
+          "GET /api/produtos/tipos/cadastro",
+          "POST /api/produtos/tipos",
+          "PUT /api/produtos/tipos/:id",
+          "DELETE /api/produtos/tipos/:id",
           "GET /api/produtos/categorias/cadastro",
           "POST /api/produtos/categorias",
           "PUT /api/produtos/categorias/:id",

@@ -1,4 +1,5 @@
 import { Op } from "sequelize";
+import { TIPO_PREMIO } from "../utils/tipoProduto.js";
 import {
   Loja,
   Maquina,
@@ -135,7 +136,8 @@ const visitaController = {
         EstoqueLoja.findAll({
           where: { lojaId: await lojaDoEstoque(maquina.lojaId), quantidade: { [Op.gt]: 0 } },
           attributes: ["produtoId", "quantidade"],
-          include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "subcategoria"] }],
+          // Só prêmio vai na máquina (limpeza etc. fica no estoque da loja)
+          include: [{ model: Produto, as: "produto", attributes: ["id", "nome", "codigo", "subcategoria"], where: { tipo: TIPO_PREMIO } }],
         }),
         maquina.produtoId
           ? { id: maquina.produtoId }

@@ -11,6 +11,11 @@ import {
   renomearCategoria,
   excluirCategoria,
   listarSubcategorias,
+  listarTipos,
+  listarCadastroTipos,
+  criarTipo,
+  renomearTipo,
+  excluirTipo,
   listarCadastroSubcategorias,
   criarSubcategoria,
   renomearSubcategoria,
@@ -25,6 +30,12 @@ import {
 const router = express.Router();
 
 router.get("/", autenticar, listarProdutos);
+// Tipos de produto (Prêmio, Limpeza...): lista e cadastro
+router.get("/tipos", autenticar, listarTipos);
+router.get("/tipos/cadastro", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), listarCadastroTipos);
+router.post("/tipos", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), criarTipo);
+router.put("/tipos/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), renomearTipo);
+router.delete("/tipos/:id", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), excluirTipo);
 router.get("/categorias", autenticar, listarCategorias);
 // Cadastro de categorias (botão na tela de Produtos)
 router.get("/categorias/cadastro", autenticar, autorizarRole("ADMIN", "FUNCIONARIO_CADASTRO"), listarCadastroCategorias);

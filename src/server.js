@@ -148,6 +148,18 @@ const startServer = async () => {
     }
     await sequelize.sync();
     console.log("✅ Database sincronizado!");
+    // Tipo de produto (21/12/2026): todo produto que já existe é Prêmio
+    {
+      const qi = sequelize.getQueryInterface();
+      const colunasProduto = await qi.describeTable("produtos");
+      if (!colunasProduto.tipo) {
+        const { DataTypes } = await import("sequelize");
+        await qi.addColumn("produtos", "tipo", { type: DataTypes.STRING(40), allowNull: false, defaultValue: "Prêmio" });
+      }
+      const { TipoProduto } = await import("./models/index.js");
+      const { TIPOS_INICIAIS } = await import("./utils/tipoProduto.js");
+      for (const nome of TIPOS_INICIAIS) await TipoProduto.findOrCreate({ where: { nome } });
+    }
     // Financeiro (14/12/2026): colunas novas em contas_pagar/fornecedores,
     // trava da auditoria e plano de contas padrão. Antes de qualquer consulta.
     try {

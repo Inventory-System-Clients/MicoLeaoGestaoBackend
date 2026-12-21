@@ -109,6 +109,7 @@ import WhatsappConfig from "./WhatsappConfig.js";
 import AlertaOffline from "./AlertaOffline.js";
 import PushInscricao from "./PushInscricao.js";
 import PushAlertaVisto from "./PushAlertaVisto.js";
+import TipoProduto from "./TipoProduto.js";
 // MovimentaÃ§Ã£o de VeÃ­culo -> VeÃ­culo e UsuÃ¡rio
 MovimentacaoVeiculo.belongsTo(Veiculo, {
   as: "veiculo",
@@ -906,6 +907,7 @@ export {
   AlertaOffline,
   PushInscricao,
   PushAlertaVisto,
+  TipoProduto,
   BlynkLeituraDiaria,
   VendaMaquina,
   VendPagoTerminal,

@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
-import { CategoriaProduto, Maquina, Produto, ProdutoCustoHistorico, SubcategoriaProduto, Usuario } from "../models/index.js";
+import { CategoriaProduto, Maquina, Produto, ProdutoCustoHistorico, SubcategoriaProduto, TipoProduto, Usuario } from "../models/index.js";
+import { TIPO_PREMIO } from "../utils/tipoProduto.js";
 import { sequelize } from "../database/connection.js";
 import { gerarSkuProduto } from "../utils/skuProduto.js";
 import { registrarTrocaCustoProduto } from "../services/custoProdutoService.js";
@@ -40,8 +41,12 @@ const resolverSubcategoria = async (categoria, subcategoria) => {
 // US06 - Listar produtos
 export const listarProdutos = async (req, res) => {
   try {
-    const { categoria, subcategoria, incluirInativos } = req.query;
+    const { categoria, subcategoria, incluirInativos, tipo } = req.query;
     const where = {};
+    // ?tipo=Prêmio (telas de máquina) ou ?tipo=Limpeza
+    if (tipo) {
+      where.tipo = tipo;
+    }
 
     if (categoria) {
       where.categoria = categoria;
@@ -107,12 +112,16 @@ export const criarProduto = async (req, res) => {
       estoqueMinimo,
       imagemUrl,
       ativo,
+      tipo,
     } = req.body;
 
     const custoNormalizado = normalizarCusto(custoUnitario);
     if (Number.isNaN(custoNormalizado)) {
       return res.status(400).json({ error: "Custo unitário inválido" });
     }
+
+    const tipoFinal = await resolverTipo(tipo);
+    if (tipoFinal.erro) return res.status(400).json({ error: tipoFinal.erro });
 
     const sub = await resolverSubcategoria(categoria, subcategoria);
     if (sub.erro) return res.status(400).json({ error: sub.erro });
@@ -144,6 +153,7 @@ export const criarProduto = async (req, res) => {
           estoqueMinimo,
           imagemUrl,
           ativo,
+          tipo: tipoFinal.nome,
         },
         { transaction },
       ),
@@ -187,12 +197,16 @@ export const atualizarProduto = async (req, res) => {
       estoqueMinimo,
       imagemUrl,
       ativo,
+      tipo,
     } = req.body;
 
     const custoNormalizado = normalizarCusto(custoUnitario);
     if (Number.isNaN(custoNormalizado)) {
       return res.status(400).json({ error: "Custo unitário inválido" });
     }
+
+    const tipoFinal = tipo === undefined ? { nome: produto.tipo } : await resolverTipo(tipo);
+    if (tipoFinal.erro) return res.status(400).json({ error: tipoFinal.erro });
 
     // Subcategoria: a enviada precisa ser da categoria; sem enviar, a atual
     // fica (ou sai, se a categoria mudou e ela não é da nova)
@@ -232,6 +246,7 @@ export const atualizarProduto = async (req, res) => {
       descricao: descricao ?? produto.descricao,
       categoria: categoriaFinal,
       subcategoria: subcategoriaFinal,
+      tipo: tipoFinal.nome,
       tamanho: tamanho ?? produto.tamanho,
       emoji: emoji ?? produto.emoji,
       preco: preco ?? produto.preco,
@@ -336,6 +351,105 @@ const sincronizarCategorias = async () => {
 };
 
 // Nomes das categorias (cadastradas + usadas), em ordem
+// ---------- Tipos de produto (Prêmio, Limpeza...) ----------
+const nomeDoTipo = (valor) => String(valor || "").trim().replace(/\s+/g, " ").slice(0, 40);
+const ehPremio = (nome) => nomeDoTipo(nome).toLowerCase() === TIPO_PREMIO.toLowerCase();
+const tipoPorNome = (nome, extra = {}) =>
+  TipoProduto.findOne({ where: { [Op.and]: [sequelize.where(sequelize.fn("lower", sequelize.col("nome")), nome.toLowerCase()), extra] } });
+
+// Tipo enviado no produto: vazio = Prêmio; precisa estar cadastrado
+const resolverTipo = async (valor) => {
+  const nome = nomeDoTipo(valor);
+  if (!nome) return { nome: TIPO_PREMIO };
+  const tipo = await tipoPorNome(nome);
+  if (!tipo) return { erro: `Tipo "${nome}" não está cadastrado.` };
+  return { nome: tipo.nome };
+};
+
+export const listarTipos = async (req, res) => {
+  try {
+    const tipos = await TipoProduto.findAll({ attributes: ["nome"], order: [["nome", "ASC"]], raw: true });
+    res.json(tipos.map((t) => t.nome));
+  } catch (error) {
+    console.error("Erro ao listar tipos:", error);
+    res.status(500).json({ error: "Erro ao listar tipos" });
+  }
+};
+
+export const listarCadastroTipos = async (req, res) => {
+  try {
+    const [tipos, contagem] = await Promise.all([
+      TipoProduto.findAll({ order: [["nome", "ASC"]] }),
+      Produto.findAll({ attributes: ["tipo", [sequelize.fn("COUNT", sequelize.col("id")), "total"]], group: ["tipo"], raw: true }),
+    ]);
+    const porNome = new Map(contagem.map((c) => [String(c.tipo).trim().toLowerCase(), Number(c.total)]));
+    res.json(
+      tipos.map((t) => ({ id: t.id, nome: t.nome, produtos: porNome.get(t.nome.trim().toLowerCase()) || 0, fixo: ehPremio(t.nome) })),
+    );
+  } catch (error) {
+    console.error("Erro ao listar tipos:", error);
+    res.status(500).json({ error: "Erro ao listar tipos" });
+  }
+};
+
+export const criarTipo = async (req, res) => {
+  try {
+    const nome = nomeDoTipo(req.body.nome);
+    if (nome.length < 2) return res.status(400).json({ error: "Escreva o nome do tipo." });
+    if (await tipoPorNome(nome)) return res.status(400).json({ error: "Já existe um tipo com esse nome." });
+    res.status(201).json(await TipoProduto.create({ nome }));
+  } catch (error) {
+    console.error("Erro ao criar tipo:", error);
+    res.status(500).json({ error: "Erro ao criar tipo" });
+  }
+};
+
+// Renomear: os produtos desse tipo passam para o nome novo. Prêmio é fixo.
+export const renomearTipo = async (req, res) => {
+  try {
+    const tipo = await TipoProduto.findByPk(req.params.id);
+    if (!tipo) return res.status(404).json({ error: "Tipo não encontrado" });
+    if (ehPremio(tipo.nome)) return res.status(400).json({ error: "O tipo Prêmio é do sistema e não muda de nome." });
+    const nome = nomeDoTipo(req.body.nome);
+    if (nome.length < 2) return res.status(400).json({ error: "Escreva o nome do tipo." });
+    if (ehPremio(nome) || (await tipoPorNome(nome, { id: { [Op.ne]: tipo.id } }))) {
+      return res.status(400).json({ error: "Já existe um tipo com esse nome." });
+    }
+    const antigo = tipo.nome;
+    await sequelize.transaction(async (transaction) => {
+      await tipo.update({ nome }, { transaction });
+      await Produto.update(
+        { tipo: nome },
+        { where: sequelize.where(sequelize.fn("lower", sequelize.fn("trim", sequelize.col("tipo"))), antigo.trim().toLowerCase()), transaction },
+      );
+    });
+    res.json(tipo);
+  } catch (error) {
+    console.error("Erro ao renomear tipo:", error);
+    res.status(500).json({ error: "Erro ao renomear tipo" });
+  }
+};
+
+// Excluir: só se nenhum produto usa. Prêmio é fixo.
+export const excluirTipo = async (req, res) => {
+  try {
+    const tipo = await TipoProduto.findByPk(req.params.id);
+    if (!tipo) return res.status(404).json({ error: "Tipo não encontrado" });
+    if (ehPremio(tipo.nome)) return res.status(400).json({ error: "O tipo Prêmio é do sistema e não pode ser excluído." });
+    const usando = await Produto.count({
+      where: sequelize.where(sequelize.fn("lower", sequelize.fn("trim", sequelize.col("tipo"))), tipo.nome.trim().toLowerCase()),
+    });
+    if (usando) {
+      return res.status(400).json({ error: `${usando} produto(s) são desse tipo. Troque o tipo deles antes de excluir.` });
+    }
+    await tipo.destroy();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Erro ao excluir tipo:", error);
+    res.status(500).json({ error: "Erro ao excluir tipo" });
+  }
+};
+
 export const listarCategorias = async (req, res) => {
   try {
     await sincronizarCategorias();
